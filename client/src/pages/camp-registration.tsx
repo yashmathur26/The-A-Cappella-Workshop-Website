@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
-import { GlassCard } from '@/components/ui/glass-card';
-import { Eyebrow } from '@/components/ui/eyebrow';
+import { Panel } from '@/components/ui/panel';
+import { PageBanner } from '@/components/PageBanner';
+import bannerImg from '@gallery/home/hero.jpg';
 import { InteractiveCard } from '@/components/ui/interactive-card';
 import { AddToCartButton } from '@/components/ui/add-to-cart-button';
 import { AnimatedCheck } from '@/components/ui/animated-check';
-import { GradientButton } from '@/components/ui/gradient-button';
+import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
+import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
 import { useLocation as useWouterLocation } from 'wouter';
@@ -841,127 +843,133 @@ export default function Register() {
   // Show maintenance page if enabled (unless bypassed)
   if (MAINTENANCE_MODE && !bypassMaintenance) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 flex items-center justify-center p-4">
-        <GlassCard className="max-w-lg w-full p-8 text-center">
+      <div className="min-h-screen bg-mist flex items-center justify-center p-4">
+        <Panel className="max-w-lg w-full p-8 text-center">
           <div className="mb-6">
-            <AlertTriangle className="w-16 h-16 text-yellow-400 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-white mb-2">Under Maintenance</h1>
-            <p className="text-white/70">
+            <AlertTriangle className="w-16 h-16 text-amber-800 mx-auto mb-4" />
+            <h1 className="text-2xl font-bold text-ink mb-2">Under Maintenance</h1>
+            <p className="text-ink/75">
               We're currently updating our registration system to serve you better. 
               Please check back in a few minutes.
             </p>
           </div>
-          <div className="bg-white/5 rounded-lg p-4 mb-4">
-            <p className="text-white/60 text-sm">
+          <div className="bg-mist rounded-lg p-4 mb-4">
+            <p className="text-ink/75 text-sm">
               If you need immediate assistance, please email us at{' '}
-              <a href="mailto:theacappellaworkshop@gmail.com" className="text-blue-400 hover:text-blue-300">
+              <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand">
                 theacappellaworkshop@gmail.com
               </a>
             </p>
           </div>
-          <p className="text-white/50 text-xs mb-3">Admin only:</p>
+          <p className="text-ink/70 text-sm mb-3">Admin only:</p>
           <Button
             onClick={() => setBypassMaintenance(true)}
-            className="w-full py-6 text-lg font-semibold bg-blue-600 hover:bg-blue-700 text-white border-0 shadow-lg"
+            className="w-full py-6 text-lg font-semibold bg-brand hover:bg-brand-deep text-white border-0"
           >
             Admin access — View registration
           </Button>
-          <p className="text-white/50 text-xs mt-6">We apologize for any inconvenience.</p>
-        </GlassCard>
+          <p className="text-ink/70 text-sm mt-6">We apologize for any inconvenience.</p>
+        </Panel>
       </div>
     );
   }
 
   return (
     <div className="min-h-screen pb-24 lg:pb-0">
-      <div className="max-w-7xl mx-auto px-6 py-20 flex flex-col items-center lg:items-stretch">
-        <Eyebrow className="text-center w-full mb-3">Summer 2026 · Lexington</Eyebrow>
-        <motion.h1
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...springy, damping: 24 }}
-          className={`text-4xl lg:text-5xl font-bold text-center mb-8 w-full tracking-tight ${currentLocation === 'wayland' ? 'gradient-text-purple' : 'gradient-text'}`}
-        >
-          Register for Summer 2026
-        </motion.h1>
-        
+      <PageBanner
+        eyebrow={`${SEASON} · Lexington`}
+        image={bannerImg}
+        imageClassName="object-[50%_60%]"
+        title={`Register for ${SEASON}`}
+      />
+      <div className="wrap pb-20 pt-10 lg:pt-16 flex flex-col items-center lg:items-stretch">
         {/* Payment Status Messages */}
         {paymentStatus === 'pending' && (
-          <GlassCard className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
+          <Panel className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
             <div className="text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-blue-500/20 flex items-center justify-center">
-                <AlertTriangle className="w-6 h-6 text-blue-400" />
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-mist flex items-center justify-center">
+                <AlertTriangle className="w-6 h-6 text-brand" />
               </div>
-              <h3 className="text-lg font-semibold text-white mb-2">Payment In Progress</h3>
-              <p className="text-blue-200">
+              <h3 className="text-lg font-semibold text-ink mb-2">Payment In Progress</h3>
+              <p className="text-brand">
                 Complete your payment in the new tab that opened. Don't close this page - we're monitoring your payment status.
               </p>
             </div>
-          </GlassCard>
+          </Panel>
         )}
 
         {paymentStatus === 'incomplete' && (
-          <GlassCard className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
+          <Panel className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
             <div className="text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-orange-500/20 flex items-center justify-center">
-                <X className="w-6 h-6 text-orange-400" />
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-amber-50 flex items-center justify-center">
+                <X className="w-6 h-6 text-amber-800" />
               </div>
-              <h3 className="text-lg font-semibold text-white mb-2">Payment Not Completed</h3>
-              <p className="text-orange-200 mb-4">
+              <h3 className="text-lg font-semibold text-ink mb-2">Payment Not Completed</h3>
+              <p className="text-amber-800 mb-4">
                 It looks like you closed the payment window or the payment wasn't completed. Your items are still in your cart.
               </p>
               <button
                 onClick={() => setPaymentStatus('none')}
-                className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-colors"
+                className="px-4 py-2 bg-brand text-white rounded-lg hover:bg-brand-deep transition-colors"
               >
                 Try Again
               </button>
             </div>
-          </GlassCard>
+          </Panel>
         )}
 
         {paymentStatus === 'completed' && (
-          <GlassCard className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
+          <Panel className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
             <div className="text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-green-500/20 flex items-center justify-center">
-                <Tag className="w-6 h-6 text-green-400" />
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-emerald-50 flex items-center justify-center">
+                <Tag className="w-6 h-6 text-emerald-800" />
               </div>
-              <h3 className="text-lg font-semibold text-white mb-2">Payment Successful!</h3>
-              <p className="text-green-200">
+              <h3 className="text-lg font-semibold text-ink mb-2">Payment Successful!</h3>
+              <p className="text-emerald-800">
                 Thank you for your registration! You'll receive a confirmation email shortly.
               </p>
             </div>
-          </GlassCard>
+          </Panel>
+        )}
+
+        {!WEEKS_ANNOUNCED && (
+          <div className="mb-12 w-full max-w-3xl border-t-4 border-brand bg-mist px-6 py-10 lg:max-w-none lg:px-12 lg:py-14">
+            <h2 className="display text-3xl text-brand lg:text-[2.6rem]">{WEEKS_COMING_SOON}</h2>
+            <p className="mt-4 max-w-2xl text-lg">
+              Registration will open here once dates are posted. Questions? Email{' '}
+              <a href="mailto:theacappellaworkshop@gmail.com" className="link-drawn font-bold text-brand [overflow-wrap:anywhere]">theacappellaworkshop@gmail.com</a>
+            </p>
+          </div>
         )}
 
         {/* Payment Options Explanation */}
-        <GlassCard className="p-6 mb-12 w-full max-w-3xl lg:max-w-none">
-          <h2 className={`text-xl font-bold mb-4 text-center lg:text-left ${currentLocation === 'wayland' ? 'text-purple-400' : currentLocation === 'newton-wellesley' ? 'text-emerald-400' : 'text-sky-custom'}`}>Payment Options</h2>
-          <div className="space-y-3 text-white/90">
+        <Panel className="p-6 mb-12 w-full max-w-3xl lg:max-w-none">
+          <h2 className="text-xl font-black mb-4 text-center lg:text-left text-brand">Payment Options</h2>
+          <div className="space-y-3 text-ink/85">
             <div className="flex items-start space-x-3">
-              <CreditCard className="w-5 h-5 text-teal-custom shrink-0 mt-0.5" />
+              <CreditCard className="w-5 h-5 text-brand shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">Pay in Full (${locationData[currentLocation].pricing.full}/week)</p>
-                <p className="text-sm text-white/70">Complete payment today, with no additional fees or invoices.</p>
+                <p className="text-sm text-ink/75">Complete payment today, with no additional fees or invoices.</p>
               </div>
             </div>
             <div className="flex items-start space-x-3">
-              <FileText className="w-5 h-5 text-sky-custom shrink-0 mt-0.5" />
+              <FileText className="w-5 h-5 text-brand-second shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">Pay Deposit (${locationData[currentLocation].pricing.deposit}/week)</p>
-                <p className="text-sm text-white/70">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining ${locationData[currentLocation].pricing.full - locationData[currentLocation].pricing.deposit} prior to the start of the program.</p>
+                <p className="text-sm text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining ${locationData[currentLocation].pricing.full - locationData[currentLocation].pricing.deposit} prior to the start of the program.</p>
               </div>
             </div>
           </div>
-        </GlassCard>
+        </Panel>
         
-        <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
+        {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-8 lg:space-y-12 w-full">
             {/* Step 1: Choose Weeks */}
             <section className="w-full">
-              <h2 className="text-2xl font-bold mb-4 text-white text-center lg:text-left">Step 1: Choose Your Week(s)</h2>
-              <p className="text-white/80 mb-6 text-center lg:text-left">Select your preferred weeks and payment option.</p>
+              <h2 className="display text-2xl lg:text-3xl mb-4 text-brand text-center lg:text-left">Step 1: Choose Your Week(s)</h2>
+              <p className="text-ink/85 mb-6 text-center lg:text-left">Select your preferred weeks and payment option.</p>
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -975,30 +983,30 @@ export default function Register() {
                   const isClosed = weekStatus !== 'upcoming';
                   const isFull = !isClosed && FULL_WEEK_IDS.includes(week.id);
                   return (
-                  <div key={week.id} id={`week-${week.id}`} className="scroll-mt-28">
+                  <div key={week.id} id={`week-${week.id}`} className="min-w-0 scroll-mt-28">
                   <InteractiveCard variants={riseItem}>
-                  <GlassCard
-                    className={`p-6 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} ${isClosed ? 'opacity-60 saturate-[0.25]' : ''}`}
+                  <Panel
+                    className={`p-6 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} `}
                     aria-disabled={isClosed || undefined}
                   >
                     <div className="flex justify-between items-start mb-4">
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className={`text-xl font-bold ${isClosed ? 'text-white/60' : 'text-white'}`}>Week {number}: <span className="font-normal">{week.label}</span></h3>
+                          <h3 className={`text-xl font-bold ${isClosed ? 'text-ink/75' : 'text-brand'}`}>Week {number}: <span className="font-normal">{week.label}</span></h3>
                           {isClosed && (
-                            <span className="px-2.5 py-1 text-xs font-bold bg-white/10 text-white/60 border border-white/20 rounded-full uppercase tracking-wide">
+                            <span className="px-2.5 py-1 text-sm font-bold bg-mist text-ink/75 border border-line rounded-full">
                               {weekStatus === 'in-progress' ? 'In session' : 'Completed'}
                             </span>
                           )}
                           {isFull && (
-                            <span className="px-2.5 py-1 text-xs font-bold bg-red-500/20 text-red-300 border border-red-500/40 rounded-full uppercase tracking-wide">
+                            <span className="px-2.5 py-1 text-sm font-bold bg-red-50 text-red-700 border border-red-200 rounded-full">
                               Full
                             </span>
                           )}
                         </div>
                         {week.venue && (
                           <div className="mt-2">
-                            <span className="text-sm text-white/70 flex items-center gap-2">
+                            <span className="text-sm text-ink/75 flex items-center gap-2">
                               <MapPin className="w-4 h-4" />
                               {week.venue.name} - {week.venue.addressLine2}
                             </span>
@@ -1009,26 +1017,26 @@ export default function Register() {
                     
                     {/* Payment Options */}
                     {isClosed ? (
-                      <div className="rounded-lg border border-white/10 bg-white/5 p-5 text-center">
-                        <p className="text-white/70 font-semibold mb-1">
+                      <div className="rounded-lg bg-mist p-5">
+                        <p className="text-ink/75 font-semibold mb-1">
                           {weekStatus === 'in-progress'
                             ? 'This week is already in session'
                             : 'This week has finished'}
                         </p>
-                        <p className="text-white/50 text-sm">
+                        <p className="text-ink/70 text-sm">
                           Registration is closed. Pick one of the remaining weeks, or email{' '}
-                          <a href="mailto:theacappellaworkshop@gmail.com" className="text-sky-custom underline">
+                          <a href="mailto:theacappellaworkshop@gmail.com" className="break-words text-brand-second underline [overflow-wrap:anywhere]">
                             theacappellaworkshop@gmail.com
                           </a>{' '}
                           with any questions.
                         </p>
                       </div>
                     ) : isFull ? (
-                      <div className="rounded-lg border border-white/10 bg-white/5 p-5 text-center">
-                        <p className="text-white font-semibold mb-1">This week is full</p>
-                        <p className="text-white/60 text-sm">
+                      <div className="rounded-lg bg-mist p-5">
+                        <p className="text-ink font-semibold mb-1">This week is full</p>
+                        <p className="text-ink/75 text-sm">
                           Email{' '}
-                          <a href="mailto:theacappellaworkshop@gmail.com" className="text-sky-custom underline">
+                          <a href="mailto:theacappellaworkshop@gmail.com" className="break-words text-brand-second underline [overflow-wrap:anywhere]">
                             theacappellaworkshop@gmail.com
                           </a>{' '}
                           to join the waitlist.
@@ -1036,12 +1044,12 @@ export default function Register() {
                       </div>
                     ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-white/5 border border-white/10 rounded-lg p-4 hover:bg-white/10 transition-colors">
+                      <div className="bg-mist rounded-lg p-5">
                         <div className="flex justify-between items-center mb-2">
-                          <span className="font-semibold text-white">Full Payment</span>
-                          <span className="text-xl font-bold text-white">${week.price}</span>
+                          <span className="font-semibold text-ink">Full Payment</span>
+                          <span className="text-xl font-bold text-ink">${week.price}</span>
                         </div>
-                        <p className="text-xs text-white/60 mb-3">Pay today, no additional fees</p>
+                        <p className="text-sm text-ink/75 mb-3">Pay today, no additional fees</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
@@ -1054,18 +1062,18 @@ export default function Register() {
                           }}
                           colorClass={
                             CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'
-                              ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                              : currentLocation === 'wayland' ? 'bg-gradient-to-r from-purple-500 to-violet-600 hover:from-purple-400 hover:to-violet-500 text-white border-0 shadow-lg shadow-violet-900/30' : currentLocation === 'newton-wellesley' ? 'bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white border-0 shadow-lg shadow-emerald-900/30' : 'bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-400 hover:to-emerald-500 text-white border-0 shadow-lg shadow-teal-900/30'
+                              ? 'bg-white text-brand ring-2 ring-inset ring-brand'
+                              : 'bg-brand hover:bg-brand-deep text-white transition-colors'
                           }
                         />
                       </div>
                       
-                      <div className="bg-white/5 border border-white/10 rounded-lg p-4 hover:bg-white/10 transition-colors">
+                      <div className="bg-mist rounded-lg p-5">
                         <div className="flex justify-between items-center mb-2">
-                          <span className="font-semibold text-white">Deposit</span>
-                          <span className="text-xl font-bold text-white">$150</span>
+                          <span className="font-semibold text-ink">Deposit</span>
+                          <span className="text-xl font-bold text-ink">$150</span>
                         </div>
-                        <p className="text-xs text-white/60 mb-3">${week.price - 150} remaining via invoice</p>
+                        <p className="text-sm text-ink/75 mb-3">${week.price - 150} remaining via invoice</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
                           disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
@@ -1078,14 +1086,14 @@ export default function Register() {
                           }}
                           colorClass={
                             CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'
-                              ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                              : currentLocation === 'wayland' ? 'bg-gradient-to-r from-violet-500 to-fuchsia-600 hover:from-violet-400 hover:to-fuchsia-500 text-white border-0 shadow-lg shadow-fuchsia-900/30' : currentLocation === 'newton-wellesley' ? 'bg-gradient-to-r from-green-500 to-teal-600 hover:from-green-400 hover:to-teal-500 text-white border-0 shadow-lg shadow-green-900/30' : 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white border-0 shadow-lg shadow-blue-900/30'
+                              ? 'bg-white text-brand ring-2 ring-inset ring-brand'
+                              : 'bg-brand hover:bg-brand-deep text-white transition-colors'
                           }
                         />
                       </div>
                     </div>
                     )}
-                  </GlassCard>
+                  </Panel>
                   </InteractiveCard>
                   </div>
                   );
@@ -1096,13 +1104,13 @@ export default function Register() {
             {/* Step 2: Registration Form - Only show after weeks are selected */}
             {showForm && (
               <motion.section
-                className="w-full"
+                className="w-full scroll-mt-36"
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
               >
                 <motion.h2
-                  className="text-2xl font-bold mb-6 text-white text-center lg:text-left"
+                  className="display text-2xl lg:text-3xl mb-6 text-brand text-center lg:text-left"
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
@@ -1111,59 +1119,55 @@ export default function Register() {
                 </motion.h2>
 
                 {/* Form Submission Status */}
-                <GlassCard className={`p-4 mb-2 ${formSubmitted ? 'bg-green-500/20 border-green-500/50 lg:bg-green-500/10 lg:border-green-500/30' : 'bg-blue-500/10 border-blue-500/30'}`}>
+                <Panel className={`p-4 mb-2 ${formSubmitted ? 'bg-emerald-50 border-emerald-200' : 'bg-mist border-line'}`}>
                   <div className="flex items-center space-x-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${formSubmitted ? 'bg-green-500/30 lg:bg-green-500/20' : 'bg-blue-500/20'}`}>
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${formSubmitted ? 'bg-emerald-50' : 'bg-mist'}`}>
                       {formSubmitted ? (
-                        <CheckCircle2 className="w-5 h-5 text-green-400" />
+                        <CheckCircle2 className="w-5 h-5 text-emerald-800" />
                       ) : (
-                        <FileText className="w-5 h-5 text-blue-400" />
+                        <FileText className="w-5 h-5 text-brand" />
                       )}
                     </div>
                     <div className="flex-1">
                       {formSubmitted ? (
                         <>
-                          <p className={`font-semibold ${formSubmitted ? 'text-green-400 lg:text-green-400' : 'text-blue-400'}`}>Form Submitted Successfully!</p>
-                          <p className={`text-sm ${formSubmitted ? 'text-green-300 lg:text-green-300/80' : 'text-blue-300/80'}`}>You can now proceed to checkout</p>
+                          <p className="font-semibold text-emerald-800">Form Submitted Successfully!</p>
+                          <p className="text-sm text-emerald-800">You can now proceed to checkout</p>
                         </>
                       ) : (
                         <>
-                          <p className="text-blue-400 font-semibold">Waiting for Form Submission</p>
-                          <p className="text-blue-300/80 text-sm">Complete the form below to unlock checkout</p>
+                          <p className="text-brand font-semibold">Waiting for Form Submission</p>
+                          <p className="text-brand text-sm">Complete the form below to unlock checkout</p>
                         </>
                       )}
                     </div>
                   </div>
-                </GlassCard>
+                </Panel>
 
-                <GlassCard className="p-6">
-                  <p className="text-white/80 mb-4">Fill out the form below. After you submit, a popup will appear to confirm your details before checkout.</p>
-                  <div className="rounded-2xl border border-white/15 overflow-hidden bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+                <Panel className="-mx-6 rounded-none border-x-0 py-6 sm:mx-0 sm:rounded-lg sm:border-x sm:p-6">
+                  <p className="text-ink/85 mb-4 px-6 sm:px-0">Fill out the form below. After you submit, a popup will appear to confirm your details before checkout.</p>
+                  <div className="overflow-hidden border-y border-line bg-mist sm:rounded-lg sm:border-x">
                     {registrationIframeSrc ? (
                       <>
-                        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10 bg-white/[0.05]">
-                          <span className="w-2.5 h-2.5 rounded-full bg-red-400/70" />
-                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400/70" />
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/70" />
-                          <span className="ml-2 text-xs text-white/50">Secure registration form</span>
+                        <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line sm:px-4 bg-mist">
+                          <span className="text-sm text-ink/70">Secure registration form</span>
                         </div>
                         <iframe
                           title="Registration form"
                           src={registrationIframeSrc}
                           width="100%"
-                          height={formSubmitted ? "320" : "520"}
                           frameBorder="0"
                           marginHeight={0}
                           marginWidth={0}
-                          className="block w-full bg-white transition-[height] duration-500 ease-out"
+                          className={`block w-full max-w-full border-0 bg-white transition-[height] duration-500 ease-out ${formSubmitted ? "h-80" : "h-[75vh] min-h-[520px] max-h-[860px]"}`}
                           onLoad={handleIframeLoad}
                         >
                           Loading…
                         </iframe>
                       </>
                     ) : (
-                      <div className="rounded bg-amber-500/10 border border-amber-500/30 p-4 text-sm text-amber-100/90">
-                        <p className="font-semibold text-amber-200 mb-2">
+                      <div className="rounded bg-amber-50 border border-amber-300 p-4 text-sm text-amber-800">
+                        <p className="font-semibold text-amber-800 mb-2">
                           {currentLocation === "wayland"
                             ? "Wayland form URL not set"
                             : "Registration form URL not set"}
@@ -1172,19 +1176,19 @@ export default function Register() {
                           <>
                             <p className="mb-2">
                               Add your Wayland Google Form embed link to{' '}
-                              <code className="text-white/90 bg-black/30 px-1 rounded">client/src/lib/registration-form-urls.ts</code>{' '}
-                              (<code className="text-white/90 bg-black/30 px-1 rounded">WAYLAND_FORM_EMBED_HARDCODE</code>) or set{' '}
-                              <code className="text-white/90 bg-black/30 px-1 rounded">VITE_WAYLAND_FORM_EMBED_URL</code> in the environment, then redeploy.
+                              <code className="text-ink/85 bg-mist-deep px-1 rounded">client/src/lib/registration-form-urls.ts</code>{' '}
+                              (<code className="text-ink/85 bg-mist-deep px-1 rounded">WAYLAND_FORM_EMBED_HARDCODE</code>) or set{' '}
+                              <code className="text-ink/85 bg-mist-deep px-1 rounded">VITE_WAYLAND_FORM_EMBED_URL</code> in the environment, then redeploy.
                             </p>
-                            <p className="text-white/70">
-                              Use the form’s <code className="text-white/80">/e/…/viewform?embedded=true</code> URL. On the server, publish that form’s response sheet and set{' '}
-                              <code className="text-white/80">GOOGLE_SHEET_CSV_URL_WAYLAND</code>.
+                            <p className="text-ink/75">
+                              Use the form’s <code className="text-ink/85">/e/…/viewform?embedded=true</code> URL. On the server, publish that form’s response sheet and set{' '}
+                              <code className="text-ink/85">GOOGLE_SHEET_CSV_URL_WAYLAND</code>.
                             </p>
                           </>
                         ) : (
-                          <p className="text-white/70">
-                            Set <code className="text-white/80">formUrl</code> for this location in{' '}
-                            <code className="text-white/80">LocationContext.tsx</code> / registration config.
+                          <p className="text-ink/75">
+                            Set <code className="text-ink/85">formUrl</code> for this location in{' '}
+                            <code className="text-ink/85">LocationContext.tsx</code> / registration config.
                           </p>
                         )}
                       </div>
@@ -1192,7 +1196,7 @@ export default function Register() {
                   </div>
 
                   {!formSubmitted && (
-                    <p className="text-center text-white/50 text-xs mt-3">
+                    <p className="text-center text-ink/70 text-sm mt-3 px-6 sm:px-0">
                       Already submitted the form but it wasn't detected?{' '}
                       <button
                         onClick={() => {
@@ -1200,7 +1204,7 @@ export default function Register() {
                           setShowContactModal(true);
                           setAutoFillFailed(true);
                         }}
-                        className="text-blue-400 hover:text-blue-300 underline"
+                        className="text-brand underline"
                       >
                         Click here to confirm manually
                       </button>
@@ -1208,21 +1212,21 @@ export default function Register() {
                   )}
 
                   {formSubmitted && cartItems.length > 0 && (
-                    <div className="mt-4 pt-2">
+                    <div className="mt-4 px-6 pt-2 sm:px-0">
                       {parentEmail.trim() && childName.trim() ? (
                         <>
-                          <div className="mb-3 p-3 rounded-lg bg-green-500/10 border border-green-500/30">
-                            <p className="text-green-400 font-medium text-sm mb-1">Ready to checkout</p>
-                            <p className="text-white/80 text-sm">{childName} ({parentEmail})</p>
+                          <div className="mb-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                            <p className="text-emerald-800 font-medium text-sm mb-1">Ready to checkout</p>
+                            <p className="text-ink/85 text-sm">{childName} ({parentEmail})</p>
                             <button
                               onClick={() => setShowContactModal(true)}
-                              className="text-xs text-blue-400 hover:text-blue-300 underline mt-1"
+                              className="text-sm text-brand underline mt-1"
                             >
                               Edit info
                             </button>
                           </div>
                           <Button
-                            className="w-full border-0 rounded-full py-4 text-lg font-semibold text-white bg-green-600 hover:bg-green-700"
+                            className="w-full border-0 rounded-lg py-4 text-lg font-semibold text-white bg-emerald-700 hover:bg-emerald-800"
                             onClick={() => proceedToPayment()}
                             disabled={isLoading}
                             data-testid="button-checkout-form"
@@ -1234,13 +1238,7 @@ export default function Register() {
                         </>
                       ) : (
                         <Button
-                          className={`w-full border-0 rounded-full py-4 text-lg font-semibold text-white ${
-                            currentLocation === 'wayland' 
-                              ? 'bg-purple-600 hover:bg-purple-700' 
-                              : currentLocation === 'newton-wellesley' 
-                                ? 'bg-emerald-600 hover:bg-emerald-700' 
-                                : 'bg-blue-600 hover:bg-blue-700'
-                          }`}
+                          className="w-full border-0 rounded-lg py-4 text-lg font-semibold text-white bg-brand hover:bg-brand-deep"
                           onClick={() => setShowContactModal(true)}
                         >
                           Enter Contact Info to Checkout
@@ -1248,18 +1246,18 @@ export default function Register() {
                       )}
                     </div>
                   )}
-                </GlassCard>
+                </Panel>
               </motion.section>
             )}
           </div>
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <GlassCard className="p-6 sticky top-24">
-              <h3 className="text-xl font-bold mb-6 text-white">Your Cart</h3>
+            <Panel className="p-6 sticky top-28">
+              <h3 className="text-2xl font-black mb-6 text-brand">Your Cart</h3>
               <div className="space-y-3 mb-6">
                 {cartItems.length === 0 ? (
-                  <p className="text-white/60">No weeks selected</p>
+                  <p className="text-ink/75">No weeks selected</p>
                 ) : (
                   <AnimatePresence initial={false}>
                   {cartItems.map(item => (
@@ -1270,25 +1268,25 @@ export default function Register() {
                       initial="hidden"
                       animate="show"
                       exit="exit"
-                      className="flex justify-between items-center text-sm bg-white/5 rounded-lg p-3 border border-white/10 overflow-hidden"
+                      className="flex justify-between items-center text-sm bg-mist rounded-lg p-3 border border-line overflow-hidden"
                     >
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="text-white/90 text-base font-medium">{item.label}</span>
+                          <span className="text-ink/85 text-base font-medium">{item.label}</span>
                           {item.location && (
-                            <span className="text-xs px-2 py-1 rounded bg-sky-custom/20 text-sky-custom border border-sky-custom/30">
+                            <span className="text-sm px-2 py-1 rounded bg-white text-brand-second border border-line">
                               {item.location}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs px-2 py-1 rounded bg-white/10 text-white/70">
+                          <span className="text-sm px-2 py-1 rounded bg-white text-ink/75">
                             {item.paymentType === 'deposit' ? 'Deposit' : 'Full Payment'}
                           </span>
-                          <span className="text-white/90 font-medium">${item.price}</span>
+                          <span className="text-ink/85 font-medium">${item.price}</span>
                         </div>
                         {false && item.studentName && (
-                          <div className="text-xs text-teal-400 mt-1">
+                          <div className="text-sm text-emerald-800 mt-1">
                             {item.studentName}
                           </div>
                         )}
@@ -1296,7 +1294,7 @@ export default function Register() {
                       <motion.button
                         whileTap={{ scale: 0.85 }}
                         onClick={() => removeWeekFromCart(item.weekId)}
-                        className="ml-3 p-1 text-red-400 hover:text-red-300 hover:bg-red-500/20 rounded transition-colors"
+                        className="ml-3 p-1 text-red-700 hover:bg-red-100 rounded transition-colors"
                         title="Remove from cart"
                       >
                         <X size={16} />
@@ -1311,41 +1309,35 @@ export default function Register() {
               {cartItems.length > 0 && showForm && (
                 <div className="mb-6 space-y-4">
                   {!formSubmitted ? (
-                    <p className="text-white/70 text-sm">
+                    <p className="text-ink/75 text-sm">
                       Complete the registration form above. A popup will appear to confirm your info.
                     </p>
                   ) : parentEmail.trim() && childName.trim() ? (
                     <div className="space-y-3">
-                      <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 space-y-1">
-                        <p className="text-green-400 font-medium text-sm">Ready to checkout</p>
-                        {parentName && <p className="text-white/90 text-sm">Parent: {parentName}</p>}
-                        <p className="text-white/90 text-sm">Email: {parentEmail}</p>
-                        <p className="text-white/90 text-sm">Student: {childName}</p>
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-1">
+                        <p className="text-emerald-800 font-medium text-sm">Ready to checkout</p>
+                        {parentName && <p className="text-ink/85 text-sm">Parent: {parentName}</p>}
+                        <p className="text-ink/85 text-sm">Email: {parentEmail}</p>
+                        <p className="text-ink/85 text-sm">Student: {childName}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowContactModal(true)}
-                        className="w-full py-2 px-4 border border-white/20 rounded text-white/70 hover:bg-white/5 text-sm transition-colors"
+                        className="w-full py-2 px-4 border border-line rounded text-ink/75 hover:bg-mist-deep text-sm transition-colors"
                       >
                         Edit info
                       </button>
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
-                        <p className="text-amber-300 text-sm font-medium">Contact info needed</p>
-                        <p className="text-white/50 text-xs mt-1">Click below to enter your details</p>
+                      <div className="bg-amber-50 border border-amber-300 rounded-lg p-3">
+                        <p className="text-amber-800 text-sm font-medium">Contact info needed</p>
+                        <p className="text-ink/70 text-sm mt-1">Click below to enter your details</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowContactModal(true)}
-                        className={`w-full py-2 px-4 rounded text-white font-medium transition-colors ${
-                          currentLocation === 'wayland' 
-                            ? 'bg-purple-600 hover:bg-purple-700' 
-                            : currentLocation === 'newton-wellesley' 
-                              ? 'bg-emerald-600 hover:bg-emerald-700' 
-                              : 'bg-blue-600 hover:bg-blue-700'
-                        }`}
+                        className="w-full py-2 px-4 rounded-lg text-white font-medium transition-colors bg-brand hover:bg-brand-deep"
                       >
                         Enter Contact Info
                       </button>
@@ -1364,28 +1356,28 @@ export default function Register() {
                 </div>
               )}
               
-              <div className="border-t border-white/20 pt-4">
+              <div className="border-t border-line pt-4">
                 {hasDiscount && (
                   <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex justify-between text-white/80">
+                    <div className="flex justify-between text-ink/85">
                       <span>Subtotal:</span>
                       <span>${cartSubtotal.toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-green-400">
+                    <div className="flex justify-between text-emerald-800">
                       <span>Discount ({CartManager.getAppliedCodeDisplay()}):</span>
                       <span>-${discountAmount.toFixed(2)}</span>
                     </div>
                   </div>
                 )}
                 <div className="flex justify-between text-lg font-semibold mb-2">
-                  <span className="text-white">Total:</span>
-                  <span className="text-white">${cartTotal.toFixed(2)}</span>
+                  <span className="text-ink">Total:</span>
+                  <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="text-white/50 text-xs mb-4">* 3.6% processing fee will be added at checkout</p>
-                <div className="bg-white/5 border border-white/10 rounded-lg p-3 mb-4">
-                  <p className="text-white/70 text-xs text-center">
+                <p className="text-ink/70 text-sm mb-4">* 3.6% processing fee will be added at checkout</p>
+                <div className="bg-mist border border-line rounded-lg p-3 mb-4">
+                  <p className="text-ink/75 text-sm text-center">
                     Want to avoid fees? Pay via Zelle or check — email us at{' '}
-                    <a href="mailto:theacappellaworkshop@gmail.com" className="text-sky-400 hover:underline">
+                    <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand hover:underline">
                       theacappellaworkshop@gmail.com
                     </a>
                   </p>
@@ -1393,7 +1385,7 @@ export default function Register() {
                 <div className="space-y-3">
                   {!showForm ? (
                     <Button
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0 rounded-full py-3 font-semibold"
+                      className="w-full bg-brand hover:bg-brand-deep text-white border-0 rounded-lg py-3 font-semibold"
                       onClick={() => {
                         setShowForm(true);
                         // Auto scroll to the registration form
@@ -1410,16 +1402,12 @@ export default function Register() {
                     </Button>
                   ) : (
                     <Button
-                      className={`w-full border-0 rounded-full py-3 font-semibold ${
+                      className={`w-full border-0 rounded-lg py-3 font-semibold ${
                         !formSubmitted 
-                          ? 'bg-gray-600 cursor-not-allowed' 
+                          ? 'bg-slate-500 cursor-not-allowed' 
                           : (parentEmail.trim() && childName.trim())
-                            ? 'bg-green-600 hover:bg-green-700'
-                            : currentLocation === 'wayland' 
-                              ? 'bg-purple-600 hover:bg-purple-700' 
-                              : currentLocation === 'newton-wellesley' 
-                                ? 'bg-emerald-600 hover:bg-emerald-700' 
-                                : 'bg-blue-600 hover:bg-blue-700'
+                            ? 'bg-emerald-700 hover:bg-emerald-800'
+                            : 'bg-brand hover:bg-brand-deep'
                       } text-white`}
                       onClick={() => {
                         if (parentEmail.trim() && childName.trim()) {
@@ -1441,16 +1429,16 @@ export default function Register() {
                   )}
                   <Button
                     variant="outline"
-                    className="w-full bg-white/10 border-white/20 text-white hover:bg-white/20 rounded-full py-3"
+                    className="w-full bg-mist border-line text-ink hover:bg-mist-deep rounded-lg py-3"
                     onClick={clearCart}
                   >
                     Clear Cart
                   </Button>
                 </div>
               </div>
-            </GlassCard>
+            </Panel>
           </div>
-        </div>
+        </div>}
 
       </div>
 
@@ -1459,7 +1447,7 @@ export default function Register() {
         <div className="lg:hidden fixed bottom-20 right-4 z-50">
           <button
             onClick={() => setShowMobileCart(true)}
-            className="bg-blue-600 hover:bg-blue-700 text-white rounded-full p-4 shadow-lg flex items-center gap-2 transition-all transform hover:scale-105 opacity-100"
+            className="bg-brand hover:bg-brand-deep text-white rounded-full p-4 flex items-center gap-2 transition-all transform hover:scale-105 opacity-100"
           >
             <ShoppingCart size={20} />
             <span className="font-semibold">{cartItems.length}</span>
@@ -1480,7 +1468,7 @@ export default function Register() {
         >
           {/* Backdrop */}
           <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-ink/60"
             onClick={() => setShowMobileCart(false)}
           />
           {/* Drawer */}
@@ -1489,12 +1477,12 @@ export default function Register() {
             initial="hidden"
             animate="show"
             exit="exit"
-            className="absolute bottom-0 left-0 right-0 bg-gray-900 border-t border-white/20 rounded-t-2xl max-h-[80vh] overflow-y-auto">
-            <div className="p-4 border-b border-white/10 flex justify-between items-center sticky top-0 bg-gray-900">
-              <h3 className="text-xl font-bold text-white">Your Cart</h3>
+            className="absolute bottom-0 left-0 right-0 bg-white border-t border-line rounded-t-2xl max-h-[80vh] overflow-y-auto">
+            <div className="p-4 border-b border-line flex justify-between items-center sticky top-0 bg-white">
+              <h3 className="text-xl font-bold text-ink">Your Cart</h3>
               <button
                 onClick={() => setShowMobileCart(false)}
-                className="text-white/70 hover:text-white"
+                className="text-ink/75 hover:text-ink"
               >
                 <X size={24} />
               </button>
@@ -1503,21 +1491,21 @@ export default function Register() {
               {/* Cart Items */}
               <div className="space-y-3">
                 {cartItems.map(item => (
-                  <div key={item.weekId} className="flex justify-between items-start text-sm bg-white/5 rounded-lg p-3 border border-white/10">
+                  <div key={item.weekId} className="flex justify-between items-start text-sm bg-mist rounded-lg p-3 border border-line">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-white/90 text-base font-medium">{item.label}</span>
+                        <span className="text-ink/85 text-base font-medium">{item.label}</span>
                         {item.location && (
-                          <span className="text-xs px-2 py-1 rounded bg-sky-custom/20 text-sky-custom border border-sky-custom/30">
+                          <span className="text-sm px-2 py-1 rounded bg-white text-brand-second border border-line">
                             {item.location}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs px-2 py-1 rounded bg-white/10 text-white/70">
+                        <span className="text-sm px-2 py-1 rounded bg-white text-ink/75">
                           {item.paymentType === 'deposit' ? 'Deposit' : 'Full Payment'}
                         </span>
-                        <span className="text-white/90 font-medium">${item.price}</span>
+                        <span className="text-ink/85 font-medium">${item.price}</span>
                       </div>
                     </div>
                     <button
@@ -1525,7 +1513,7 @@ export default function Register() {
                         removeWeekFromCart(item.weekId);
                         if (cartItems.length === 1) setShowMobileCart(false);
                       }}
-                      className="ml-3 p-1 text-red-400 hover:text-red-300 hover:bg-red-500/20 rounded transition-colors"
+                      className="ml-3 p-1 text-red-700 hover:bg-red-100 rounded transition-colors"
                       title="Remove from cart"
                     >
                       <X size={16} />
@@ -1536,62 +1524,62 @@ export default function Register() {
 
               {/* Contact from form - Mobile */}
               {showForm && (
-                <div className="border-t border-white/20 pt-4 space-y-4">
+                <div className="border-t border-line pt-4 space-y-4">
                   {!formSubmitted ? (
-                    <p className="text-white/70 text-sm">Complete the form above; your contact info will be filled from the form.</p>
+                    <p className="text-ink/75 text-sm">Complete the form above; your contact info will be filled from the form.</p>
                   ) : parentEmail.trim() && childName.trim() && !showManualEntry ? (
                     <div className="space-y-3">
-                      <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 space-y-1">
-                        <p className="text-green-400 font-medium text-sm">Contact (from form)</p>
-                        {parentName && <p className="text-white/90 text-sm">Parent: {parentName}</p>}
-                        <p className="text-white/90 text-sm">Email: {parentEmail}</p>
-                        <p className="text-white/90 text-sm">Student: {childName}</p>
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-1">
+                        <p className="text-emerald-800 font-medium text-sm">Contact (from form)</p>
+                        {parentName && <p className="text-ink/85 text-sm">Parent: {parentName}</p>}
+                        <p className="text-ink/85 text-sm">Email: {parentEmail}</p>
+                        <p className="text-ink/85 text-sm">Student: {childName}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowManualEntry(true)}
-                        className="w-full py-2 px-4 border border-white/20 rounded text-white/70 hover:bg-white/5 text-sm transition-colors"
+                        className="w-full py-2 px-4 border border-line rounded text-ink/75 hover:bg-mist-deep text-sm transition-colors"
                       >
                         Edit manually
                       </button>
                     </div>
                   ) : !showManualEntry ? (
                     <div className="space-y-3">
-                      <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
+                      <div className="bg-mist border border-line rounded-lg p-3">
                         <div className="flex items-center space-x-2">
-                          <div className="animate-spin h-4 w-4 border-2 border-blue-400 border-t-transparent rounded-full"></div>
-                          <p className="text-blue-300 text-sm">Waiting for your info from the form...</p>
+                          <div className="animate-spin h-4 w-4 border-2 border-brand border-t-transparent rounded-full"></div>
+                          <p className="text-brand text-sm">Waiting for your info from the form...</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowManualEntry(true)}
-                        className="w-full py-2 px-4 border border-white/20 rounded text-white/70 hover:bg-white/5 text-sm transition-colors"
+                        className="w-full py-2 px-4 border border-line rounded text-ink/75 hover:bg-mist-deep text-sm transition-colors"
                       >
                         Or enter details manually
                       </button>
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      <p className="text-white/70 text-sm">Enter your contact info:</p>
+                      <p className="text-ink/75 text-sm">Enter your contact info:</p>
                       <Input
                         value={childName}
                         onChange={(e) => setChildName(e.target.value)}
                         placeholder="Child's name"
-                        className="bg-white/10 border-white/20 text-white placeholder:text-white/50"
+                        className="bg-white border-line text-ink placeholder:text-ink/60"
                       />
                       <Input
                         type="email"
                         value={parentEmail}
                         onChange={(e) => setParentEmail(e.target.value)}
                         placeholder="parent@example.com"
-                        className="bg-white/10 border-white/20 text-white placeholder:text-white/50"
+                        className="bg-white border-line text-ink placeholder:text-ink/60"
                       />
                       <Input
                         value={parentName}
                         onChange={(e) => setParentName(e.target.value)}
                         placeholder="Parent name"
-                        className="bg-white/10 border-white/20 text-white placeholder:text-white/50"
+                        className="bg-white border-line text-ink placeholder:text-ink/60"
                       />
                     </div>
                   )}
@@ -1609,31 +1597,31 @@ export default function Register() {
               )}
 
               {/* Total */}
-              <div className="border-t border-white/20 pt-4">
+              <div className="border-t border-line pt-4">
                 {hasDiscount && (
                   <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex justify-between text-white/80">
+                    <div className="flex justify-between text-ink/85">
                       <span>Subtotal:</span>
                       <span>${cartSubtotal.toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-green-400">
+                    <div className="flex justify-between text-emerald-800">
                       <span>Discount ({CartManager.getAppliedCodeDisplay()}):</span>
                       <span>-${discountAmount.toFixed(2)}</span>
                     </div>
                   </div>
                 )}
                 <div className="flex justify-between text-lg font-semibold mb-4">
-                  <span className="text-white">Total:</span>
-                  <span className="text-white">${cartTotal.toFixed(2)}</span>
+                  <span className="text-ink">Total:</span>
+                  <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
                 
                 {/* Mobile Checkout Button in Drawer */}
                 {showForm && (
                   <Button
-                    className={`w-full border-0 rounded-full py-3 font-semibold text-white ${
+                    className={`w-full border-0 rounded-lg py-3 font-semibold text-white ${
                       !formSubmitted || !parentEmail.trim() || !childName.trim()
-                        ? 'bg-gray-600 cursor-not-allowed'
-                        : 'bg-green-600 hover:bg-green-700'
+                        ? 'bg-slate-500 cursor-not-allowed'
+                        : 'bg-emerald-700 hover:bg-emerald-800'
                     }`}
                     onClick={() => {
                       if (formSubmitted && parentEmail.trim() && childName.trim()) {
@@ -1663,9 +1651,9 @@ export default function Register() {
 
       {/* Mobile "Proceed to Step 2" Button - Fixed at bottom, only shows when cart has items and form not shown */}
       {cartItems.length > 0 && !showForm && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gray-900 border-t border-white/10 p-4 shadow-2xl">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-line p-4">
           <Button
-            className="w-full border-0 rounded-full py-4 font-semibold text-lg bg-blue-600 hover:bg-blue-700 text-white opacity-100"
+            className="w-full border-0 rounded-lg py-4 font-semibold text-lg bg-brand hover:bg-brand-deep text-white opacity-100"
             onClick={() => {
               setShowForm(true);
               // Auto scroll to the registration form
@@ -1684,12 +1672,12 @@ export default function Register() {
 
       {/* Mobile Checkout Button - Shows when form is shown */}
       {cartItems.length > 0 && showForm && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gray-900 border-t border-white/10 p-4 shadow-2xl">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-line p-4">
           <Button
-            className={`w-full border-0 rounded-full py-4 font-semibold text-lg text-white opacity-100 ${
+            className={`w-full border-0 rounded-lg py-4 font-semibold text-lg text-white opacity-100 ${
               formSubmitted && parentEmail.trim() && childName.trim()
-                ? 'bg-green-600 hover:bg-green-700'
-                : 'bg-blue-600 hover:bg-blue-700'
+                ? 'bg-emerald-700 hover:bg-emerald-800'
+                : 'bg-brand hover:bg-brand-deep'
             }`}
             onClick={() => {
               if (formSubmitted && parentEmail.trim() && childName.trim()) {
@@ -1722,44 +1710,38 @@ export default function Register() {
           initial="hidden"
           animate="show"
           exit="exit"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-ink/60"
         >
           <motion.div
             variants={modalPanel}
             initial="hidden"
             animate="show"
             exit="exit"
-            className={`w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border shadow-2xl ${
-            currentLocation === 'wayland'
-              ? 'bg-gradient-to-br from-purple-900/95 to-violet-900/95 border-purple-500/30'
-              : currentLocation === 'newton-wellesley'
-                ? 'bg-gradient-to-br from-emerald-900/95 to-green-900/95 border-emerald-500/30'
-                : 'bg-gradient-to-br from-blue-900/95 to-indigo-900/95 border-blue-500/30'
-          }`}>
+            className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-lg border bg-white border-line">
             <div className="p-6">
               {/* Header */}
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-ink">
                   {autoFillFailed ? 'Enter Your Details' : 'Confirm Your Info'}
                 </h2>
                 <button
                   onClick={() => setShowContactModal(false)}
-                  className="p-2 rounded-full hover:bg-white/10 transition-colors"
+                  className="p-2 rounded-full hover:bg-mist-deep transition-colors"
                 >
-                  <X className="w-5 h-5 text-white/70" />
+                  <X className="w-5 h-5 text-ink/75" />
                 </button>
               </div>
 
               {/* Non-blocking auto-fill hint — fields stay usable underneath */}
               {isLoadingContact && (
-                <div className="mb-4 p-3 rounded-lg bg-white/5 border border-white/10 flex items-center gap-3">
-                  <div className="w-5 h-5 flex-shrink-0 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                  <p className="text-white/70 text-xs flex-1">
+                <div className="mb-4 p-3 rounded-lg bg-mist border border-line flex items-center gap-3">
+                  <div className="w-5 h-5 flex-shrink-0 border-2 border-line border-t-brand rounded-full animate-spin" />
+                  <p className="text-ink/75 text-sm flex-1">
                     Trying to auto-fill from your form submission… you can just enter your info below.
                   </p>
                   <button
                     onClick={() => setIsLoadingContact(false)}
-                    className="text-white/60 text-xs underline hover:text-white/90 flex-shrink-0"
+                    className="text-ink/75 text-sm underline hover:text-ink/85 flex-shrink-0"
                     type="button"
                   >
                     Dismiss
@@ -1769,12 +1751,12 @@ export default function Register() {
 
               {/* Auto-fill Failed Warning */}
               {!isLoadingContact && autoFillFailed && (
-                <div className="mb-4 p-3 rounded-lg bg-amber-500/20 border border-amber-500/30">
+                <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300">
                   <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-5 h-5 text-amber-800 flex-shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-amber-200 font-medium text-sm">Couldn't auto-fill your info</p>
-                      <p className="text-amber-200/70 text-xs mt-1">
+                      <p className="text-amber-800 font-medium text-sm">Couldn't auto-fill your info</p>
+                      <p className="text-amber-800 text-sm mt-1">
                         Please enter the same email and student name you used in the Google Form.
                       </p>
                     </div>
@@ -1786,8 +1768,8 @@ export default function Register() {
               {(
                 <div className="space-y-4">
                   <div>
-                    <Label htmlFor="modal-parent-email" className="text-white/90 text-sm font-medium">
-                      Parent/Guardian Email <span className="text-red-400">*</span>
+                    <Label htmlFor="modal-parent-email" className="text-ink/85 text-sm font-medium">
+                      Parent/Guardian Email <span className="text-red-700">*</span>
                     </Label>
                     <Input
                       id="modal-parent-email"
@@ -1795,14 +1777,14 @@ export default function Register() {
                       value={parentEmail}
                       onChange={(e) => setParentEmail(e.target.value)}
                       placeholder="parent@example.com"
-                      className="mt-1.5 bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-white/40"
+                      className="mt-1.5 bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
                       autoComplete="email"
                     />
                   </div>
                   
                   <div>
-                    <Label htmlFor="modal-child-name" className="text-white/90 text-sm font-medium">
-                      Student Name <span className="text-red-400">*</span>
+                    <Label htmlFor="modal-child-name" className="text-ink/85 text-sm font-medium">
+                      Student Name <span className="text-red-700">*</span>
                     </Label>
                     <Input
                       id="modal-child-name"
@@ -1810,12 +1792,12 @@ export default function Register() {
                       value={childName}
                       onChange={(e) => setChildName(e.target.value)}
                       placeholder="Student's full name"
-                      className="mt-1.5 bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-white/40"
+                      className="mt-1.5 bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
                     />
                   </div>
                   
                   <div>
-                    <Label htmlFor="modal-parent-name" className="text-white/90 text-sm font-medium">
+                    <Label htmlFor="modal-parent-name" className="text-ink/85 text-sm font-medium">
                       Parent/Guardian Name
                     </Label>
                     <Input
@@ -1824,7 +1806,7 @@ export default function Register() {
                       value={parentName}
                       onChange={(e) => setParentName(e.target.value)}
                       placeholder="Your full name"
-                      className="mt-1.5 bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-white/40"
+                      className="mt-1.5 bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
                     />
                   </div>
 
@@ -1839,39 +1821,39 @@ export default function Register() {
                   />
 
                   {/* Cart Summary */}
-                  <div className="mt-2 p-3 rounded-lg bg-white/5 border border-white/10">
-                    <p className="text-white/70 text-sm mb-2">Your selection:</p>
+                  <div className="mt-2 p-3 rounded-lg bg-mist border border-line">
+                    <p className="text-ink/75 text-sm mb-2">Your selection:</p>
                     {cartItems.map(item => (
                       <div key={item.weekId} className="flex justify-between text-sm">
-                        <span className="text-white/90">{item.label}</span>
-                        <span className="text-white font-medium">${item.price}</span>
+                        <span className="text-ink/85">{item.label}</span>
+                        <span className="text-ink font-medium">${item.price}</span>
                       </div>
                     ))}
                     {hasDiscount && (
                       <>
-                        <div className="mt-2 pt-2 border-t border-white/10 flex justify-between text-sm text-white/80">
+                        <div className="mt-2 pt-2 border-t border-line flex justify-between text-sm text-ink/85">
                           <span>Subtotal</span>
                           <span>${cartSubtotal.toFixed(2)}</span>
                         </div>
-                        <div className="flex justify-between text-sm text-green-400">
+                        <div className="flex justify-between text-sm text-emerald-800">
                           <span>Discount ({CartManager.getAppliedCodeDisplay()})</span>
                           <span>-${discountAmount.toFixed(2)}</span>
                         </div>
                       </>
                     )}
-                    <div className="mt-2 pt-2 border-t border-white/10 flex justify-between">
-                      <span className="text-white font-semibold">Total</span>
-                      <span className="text-white font-bold">${cartTotal.toFixed(2)}</span>
+                    <div className="mt-2 pt-2 border-t border-line flex justify-between">
+                      <span className="text-ink font-semibold">Total</span>
+                      <span className="text-ink font-bold">${cartTotal.toFixed(2)}</span>
                     </div>
-                    <p className="text-white/40 text-xs mt-2">* 3.6% processing fee added at checkout</p>
+                    <p className="text-ink/70 text-sm mt-2">* 3.6% processing fee added at checkout</p>
                   </div>
 
                   {/* Proceed Button */}
                   <Button
-                    className={`w-full py-4 text-lg font-semibold rounded-full transition-all ${
+                    className={`w-full py-4 text-lg font-semibold rounded-lg transition-all ${
                       !parentEmail.trim() || !childName.trim()
-                        ? 'bg-gray-600 cursor-not-allowed text-white/60'
-                        : 'bg-green-600 hover:bg-green-700 text-white'
+                        ? 'bg-slate-500 cursor-not-allowed text-white'
+                        : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                     }`}
                     onClick={() => {
                       if (parentEmail.trim() && childName.trim()) {
@@ -1884,7 +1866,7 @@ export default function Register() {
                     {isLoading ? 'Processing...' : isApplyingCode ? 'Applying code...' : `Proceed to Checkout — $${cartTotal.toFixed(2)}`}
                   </Button>
 
-                  <p className="text-center text-white/40 text-xs">
+                  <p className="text-center text-ink/70 text-sm">
                     * Use the same email and student name from your Google Form submission
                   </p>
                 </div>
@@ -1903,37 +1885,31 @@ export default function Register() {
           initial="hidden"
           animate="show"
           exit="exit"
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-ink/60"
         >
           <motion.div
             variants={modalPanel}
             initial="hidden"
             animate="show"
             exit="exit"
-            className={`w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border shadow-2xl ${
-            currentLocation === 'wayland'
-              ? 'bg-gradient-to-br from-purple-900/95 to-violet-900/95 border-purple-500/30'
-              : currentLocation === 'newton-wellesley'
-                ? 'bg-gradient-to-br from-emerald-900/95 to-green-900/95 border-emerald-500/30'
-                : 'bg-gradient-to-br from-blue-900/95 to-indigo-900/95 border-blue-500/30'
-          }`}>
+            className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-lg border bg-white border-line">
             {switchedToFull ? (
               <div className="p-6 text-center">
-                <div className="mx-auto mb-4 w-14 h-14 rounded-full bg-green-500/20 border border-green-400/30 flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8 text-green-300" />
+                <div className="mx-auto mb-4 w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-800" />
                 </div>
-                <h2 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-ink">
                   Successfully switched!
                 </h2>
-                <p className="text-white/70 text-sm mt-2">
+                <p className="text-ink/75 text-sm mt-2">
                   Your deposit is now a full payment and{' '}
-                  <span className="font-semibold text-green-300">${pendingDiscountCode.discountDollars} off</span>{' '}
+                  <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars} off</span>{' '}
                   has been applied with code{' '}
-                  <span className="font-semibold text-white">{pendingDiscountCode.displayCode}</span>.
+                  <span className="font-semibold text-ink">{pendingDiscountCode.displayCode}</span>.
                 </p>
                 <Button
                   onClick={handleGoToPaymentAfterSwitch}
-                  className="w-full mt-5 py-4 text-lg font-semibold rounded-full bg-green-600 hover:bg-green-700 text-white"
+                  className="w-full mt-5 py-4 text-lg font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white"
                 >
                   Go to payment
                 </Button>
@@ -1941,46 +1917,46 @@ export default function Register() {
             ) : (
               <div className="p-6">
                 <div className="flex items-start gap-3 mb-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-green-500/20 border border-green-400/30 flex items-center justify-center">
-                    <Tag className="w-5 h-5 text-green-300" />
+                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                    <Tag className="w-5 h-5 text-emerald-800" />
                   </div>
                   <div className="flex-1">
-                    <h2 className="text-lg font-bold text-white">
+                    <h2 className="text-lg font-bold text-ink">
                       Switch to full payment?
                     </h2>
-                    <p className="text-white/70 text-sm mt-1">
+                    <p className="text-ink/75 text-sm mt-1">
                       Code{' '}
-                      <span className="font-semibold text-white">{pendingDiscountCode.displayCode}</span>{' '}
-                      gives <span className="font-semibold text-green-300">${pendingDiscountCode.discountDollars} off</span>,
+                      <span className="font-semibold text-ink">{pendingDiscountCode.displayCode}</span>{' '}
+                      gives <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars} off</span>,
                       but the discount only applies to the final (full) payment — not deposits.
                     </p>
                   </div>
                   <button
                     onClick={handleDismissDiscountPopup}
-                    className="p-2 rounded-full hover:bg-white/10 transition-colors flex-shrink-0"
+                    className="p-2 rounded-full hover:bg-mist-deep transition-colors flex-shrink-0"
                     aria-label="Close"
                   >
-                    <X className="w-5 h-5 text-white/70" />
+                    <X className="w-5 h-5 text-ink/75" />
                   </button>
                 </div>
 
-                <div className="p-3 rounded-lg bg-white/5 border border-white/10 mb-4">
-                  <p className="text-white/80 text-sm">
+                <div className="p-3 rounded-lg bg-mist border border-line mb-4">
+                  <p className="text-ink/85 text-sm">
                     Switch your deposit to the full payment now to use this code and save{' '}
-                    <span className="font-semibold text-green-300">${pendingDiscountCode.discountDollars}</span>.
+                    <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars}</span>.
                   </p>
                 </div>
 
                 <div className="flex flex-col-reverse sm:flex-row gap-2">
                   <Button
                     onClick={handleCancelSwitchToFull}
-                    className="flex-1 py-3 rounded-full bg-white/10 hover:bg-white/20 text-white font-medium"
+                    className="flex-1 py-3 rounded-lg bg-mist hover:bg-mist-deep text-ink font-medium"
                   >
                     Pay with deposit
                   </Button>
                   <Button
                     onClick={handleConfirmSwitchToFull}
-                    className="flex-1 py-3 rounded-full bg-green-600 hover:bg-green-700 text-white font-semibold"
+                    className="flex-1 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
                   >
                     Switch &amp; save ${pendingDiscountCode.discountDollars}
                   </Button>
@@ -2000,7 +1976,7 @@ export default function Register() {
             initial="hidden"
             animate="show"
             exit="exit"
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-md"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-white/95"
           >
             <motion.div
               variants={modalPanel}
@@ -2009,11 +1985,11 @@ export default function Register() {
               exit="exit"
               className="text-center px-8"
             >
-              <div className="mx-auto mb-6 w-28 h-28 rounded-full bg-gradient-to-br from-teal-custom to-sky-custom flex items-center justify-center text-white shadow-2xl shadow-teal-500/40">
+              <div className="mx-auto mb-6 w-28 h-28 rounded-full bg-brand-third flex items-center justify-center text-white">
                 <AnimatedCheck size={72} />
               </div>
-              <h2 className="text-2xl font-bold text-white mb-1">You're all set!</h2>
-              <p className="text-white/70">Taking you to secure checkout…</p>
+              <h2 className="text-2xl font-bold text-ink mb-1">You're all set!</h2>
+              <p className="text-ink/75">Taking you to secure checkout…</p>
             </motion.div>
           </motion.div>
         )}

@@ -18,8 +18,9 @@ import {
   ShieldCheck,
   Loader2,
 } from "lucide-react";
-import { GlassCard } from "@/components/ui/glass-card";
-import { GradientButton } from "@/components/ui/gradient-button";
+import { PageBanner } from "@/components/PageBanner";
+import { Panel } from "@/components/ui/panel";
+import { BrandButton } from "@/components/ui/brand-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -340,28 +341,28 @@ export default function PayBalance() {
         <div className="min-h-screen">
           <div className="max-w-lg mx-auto px-6 py-20 text-center">
             <motion.div initial="hidden" animate="show" variants={cardReveal}>
-              <GlassCard className="p-10">
+              <Panel className="p-10">
                 <motion.div
                   initial={{ scale: 0, rotate: -12 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ type: "spring", stiffness: 260, damping: 16, delay: 0.1 }}
-                  className="w-20 h-20 rounded-full bg-gradient-to-br from-teal-custom to-sky-custom flex items-center justify-center mx-auto mb-6 shadow-lg shadow-teal-500/30"
+                  className="w-20 h-20 rounded-full bg-brand-third flex items-center justify-center mx-auto mb-6"
                 >
                   <Check className="text-white" size={40} strokeWidth={3} />
                 </motion.div>
-                <h1 className="text-2xl font-bold text-teal-custom mb-4">
+                <h1 className="text-2xl font-bold text-brand mb-4">
                   Payment received!
                 </h1>
-                <p className="text-white/80 mb-6">
+                <p className="text-ink/85 mb-6">
                   Your remaining camp balance has been paid. You'll receive a receipt
                   from Stripe shortly — check your spam folder if you don't see it.
                 </p>
                 <Link href="/">
                   <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
-                    <GradientButton variant="aqua">Return to Home</GradientButton>
+                    <BrandButton>Return to Home</BrandButton>
                   </motion.div>
                 </Link>
-              </GlassCard>
+              </Panel>
             </motion.div>
           </div>
         </div>
@@ -374,35 +375,15 @@ export default function PayBalance() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen">
-        <div className="max-w-lg mx-auto px-6 py-16">
-          {/* Header */}
-          <motion.div
-            className="text-center mb-8"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...spring, damping: 24 }}
-          >
-            <motion.div
-              initial={{ scale: 0.6, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 220, damping: 15, delay: 0.05 }}
-              className="relative w-16 h-16 mx-auto mb-5"
-            >
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-cyan-500 via-sky-500 to-indigo-500 opacity-30 blur-lg" />
-              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/25 to-indigo-500/25 border border-white/10 flex items-center justify-center backdrop-blur-sm">
-                <CreditCard className="w-7 h-7 text-sky-custom" />
-              </div>
-            </motion.div>
-            <h1 className="gradient-text text-3xl sm:text-4xl font-bold mb-2 tracking-tight">
-              Pay Remaining Balance
-            </h1>
-            <p className="text-white/60 text-sm leading-relaxed max-w-sm mx-auto">
-              Enter the same parent/guardian email you used when you paid your
-              deposit. We'll show your remaining balance and take you to secure
-              checkout.
-            </p>
-          </motion.div>
-
+        <PageBanner title="Pay Remaining Balance">
+          <p>
+            Enter the same parent/guardian email you used when you paid your
+            deposit. We'll show your remaining balance and take you to secure
+            checkout.
+          </p>
+        </PageBanner>
+        <div className="wrap py-12 lg:py-16">
+        <div className="max-w-xl">
           {/* Lookup / verification card (hidden once verified) */}
           {!summary && (
           <motion.div
@@ -411,7 +392,7 @@ export default function PayBalance() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ ...spring, damping: 26, delay: 0.08 }}
           >
-            <GlassCard className="p-6 mb-6 overflow-hidden">
+            <Panel className="p-6 mb-6 overflow-hidden">
               <AnimatePresence mode="wait" initial={false}>
                 {step === "email" ? (
                   <motion.form
@@ -424,26 +405,25 @@ export default function PayBalance() {
                     transition={{ ...spring, damping: 30 }}
                   >
                     <div>
-                      <Label htmlFor="parent-email" className="text-white/90 text-sm">
+                      <Label htmlFor="parent-email" className="text-ink/85 text-sm">
                         Parent / Guardian Email
                       </Label>
                       <div className="relative mt-1.5 group">
-                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 transition-colors group-focus-within:text-sky-custom" />
+                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink/70 transition-colors group-focus-within:text-brand-second" />
                         <Input
                           id="parent-email"
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="parent@example.com"
-                          className="pl-10 bg-white/5 border-white/20 text-white placeholder:text-white/30 transition-all focus-visible:ring-2 focus-visible:ring-sky-500/40 focus-visible:border-sky-500/50"
+                          className="pl-10 bg-white border-line text-ink placeholder:text-ink/60 transition-all focus-visible:ring-2 focus-visible:ring-brand-second/40 focus-visible:border-brand"
                           autoComplete="email"
                         />
                       </div>
                     </div>
                     <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.985 }}>
-                      <GradientButton
+                      <BrandButton
                         type="submit"
-                        variant="aqua"
                         className="w-full"
                         disabled={isSendingCode}
                       >
@@ -458,9 +438,9 @@ export default function PayBalance() {
                             ? "View balance (admin)"
                             : "Continue"}
                         {!isSendingCode && <ArrowRight className="w-4 h-4 ml-2" />}
-                      </GradientButton>
+                      </BrandButton>
                     </motion.div>
-                    <p className="text-white/40 text-xs text-center">
+                    <p className="text-ink/70 text-sm text-center">
                       {adminKey
                         ? "Admin mode — verification bypassed. Enter any parent email."
                         : "We'll email a 6-digit code to confirm it's you before showing any balance."}
@@ -481,16 +461,16 @@ export default function PayBalance() {
                         initial={{ scale: 0.5, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         transition={{ type: "spring", stiffness: 260, damping: 16 }}
-                        className="w-12 h-12 rounded-full bg-sky-500/15 border border-sky-400/30 flex items-center justify-center mb-3"
+                        className="w-12 h-12 rounded-full bg-mist border border-line flex items-center justify-center mb-3"
                       >
-                        <Mail className="w-5 h-5 text-sky-custom" />
+                        <Mail className="w-5 h-5 text-brand-second" />
                       </motion.div>
-                      <p className="text-white font-medium text-sm">
+                      <p className="text-ink font-medium text-sm">
                         Enter the 6-digit code
                       </p>
-                      <p className="text-white/50 text-xs mt-0.5">
+                      <p className="text-ink/70 text-sm mt-0.5">
                         Sent to{" "}
-                        <span className="text-white/80">{email}</span>
+                        <span className="text-ink/85">{email}</span>
                       </p>
                     </div>
 
@@ -512,9 +492,8 @@ export default function PayBalance() {
                     </motion.div>
 
                     <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.985 }}>
-                      <GradientButton
+                      <BrandButton
                         type="submit"
-                        variant="aqua"
                         className="w-full"
                         disabled={isVerifying || code.length < 6}
                       >
@@ -524,9 +503,9 @@ export default function PayBalance() {
                           <ShieldCheck className="w-4 h-4 mr-2" />
                         )}
                         {isVerifying ? "Verifying..." : "Verify & view balance"}
-                      </GradientButton>
+                      </BrandButton>
                     </motion.div>
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-sm">
                       <button
                         type="button"
                         onClick={() => {
@@ -535,7 +514,7 @@ export default function PayBalance() {
                           autoSubmittedRef.current = "";
                           setCodeError("");
                         }}
-                        className="text-white/50 hover:text-white/80 underline"
+                        className="text-ink/70 hover:text-ink/85 underline"
                       >
                         Change email
                       </button>
@@ -543,7 +522,7 @@ export default function PayBalance() {
                         type="button"
                         onClick={() => handleSendCode()}
                         disabled={isSendingCode}
-                        className="text-sky-custom hover:underline disabled:opacity-50"
+                        className="text-brand-second hover:underline disabled:opacity-50"
                       >
                         {isSendingCode ? "Resending..." : "Resend code"}
                       </button>
@@ -562,9 +541,9 @@ export default function PayBalance() {
                     transition={{ duration: 0.22 }}
                     className="overflow-hidden"
                   >
-                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 flex gap-2">
-                      <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                      <p className="text-red-200 text-sm">{lookupError}</p>
+                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex gap-2">
+                      <AlertCircle className="w-5 h-5 text-red-700 flex-shrink-0 mt-0.5" />
+                      <p className="text-red-700 text-sm">{lookupError}</p>
                     </div>
                   </motion.div>
                 )}
@@ -577,9 +556,9 @@ export default function PayBalance() {
                     transition={{ duration: 0.22 }}
                     className="overflow-hidden"
                   >
-                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 flex gap-2">
-                      <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                      <p className="text-red-200 text-sm">{codeError}</p>
+                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex gap-2">
+                      <AlertCircle className="w-5 h-5 text-red-700 flex-shrink-0 mt-0.5" />
+                      <p className="text-red-700 text-sm">{codeError}</p>
                     </div>
                   </motion.div>
                 )}
@@ -592,14 +571,14 @@ export default function PayBalance() {
                     transition={{ duration: 0.22 }}
                     className="overflow-hidden"
                   >
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex gap-2">
-                      <AlertCircle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
-                      <p className="text-amber-200 text-sm">{noBalanceMsg}</p>
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 flex gap-2">
+                      <AlertCircle className="w-5 h-5 text-amber-800 flex-shrink-0 mt-0.5" />
+                      <p className="text-amber-800 text-sm">{noBalanceMsg}</p>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </GlassCard>
+            </Panel>
           </motion.div>
           )}
 
@@ -613,17 +592,17 @@ export default function PayBalance() {
                 animate="show"
                 exit="exit"
               >
-                <GlassCard className="p-6 space-y-5">
+                <Panel className="p-6 space-y-5">
                   {/* Registration this balance belongs to */}
-                  <div className="flex items-center gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10">
-                    <div className="w-11 h-11 rounded-full bg-gradient-to-br from-cyan-500/30 to-indigo-500/30 border border-white/10 flex items-center justify-center flex-shrink-0">
-                      <GraduationCap className="w-5 h-5 text-sky-custom" />
+                  <div className="flex items-center gap-3 p-3.5 rounded-lg bg-mist border border-line">
+                    <div className="w-11 h-11 rounded-full bg-mist border border-line flex items-center justify-center flex-shrink-0">
+                      <GraduationCap className="w-5 h-5 text-brand-second" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-white font-semibold leading-tight truncate">
+                      <p className="text-ink font-semibold leading-tight truncate">
                         {summary.studentName || "Your registration"}
                       </p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-white/50 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-ink/70 mt-1">
                         <span className="flex items-center gap-1 min-w-0">
                           <Mail className="w-3 h-3 flex-shrink-0" />
                           <span className="truncate">{summary.parentEmail}</span>
@@ -641,16 +620,16 @@ export default function PayBalance() {
                   {summary.hasBalance ? (
                     <>
                       <div>
-                        <h2 className="text-lg font-semibold text-white">
+                        <h2 className="text-lg font-semibold text-ink">
                           Your remaining balance
                         </h2>
-                        <p className="text-white/50 text-sm">
+                        <p className="text-ink/70 text-sm">
                           You've paid your deposit — here's what's left for each week.
                         </p>
                       </div>
 
                       {summary.items.length > 1 && (
-                        <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-100 text-xs">
+                        <div className="p-3 rounded-lg bg-mist border border-line text-brand text-sm">
                           You registered for {summary.items.length} weeks — each
                           week is paid separately, so you'll check out once per
                           week below.
@@ -667,35 +646,34 @@ export default function PayBalance() {
                           <motion.div
                             key={item.id}
                             variants={rowItem}
-                            className="p-4 rounded-xl bg-white/5 border border-white/10"
+                            className="p-4 rounded-lg bg-mist border border-line"
                           >
                             <div className="flex justify-between items-start gap-3 mb-3">
                               <div>
                                 {item.studentName && (
-                                  <p className="text-sky-custom text-xs font-semibold mb-0.5">
+                                  <p className="text-brand-second text-sm font-semibold mb-0.5">
                                     {item.studentName}
                                   </p>
                                 )}
-                                <p className="text-white font-medium">
+                                <p className="text-ink font-medium">
                                   {item.locationName} — {item.weekLabel}
                                 </p>
-                                <p className="text-white/40 text-xs mt-1 tabular-nums">
+                                <p className="text-ink/70 text-sm mt-1 tabular-nums">
                                   {formatDollars(item.fullPriceCents)} tuition −{" "}
                                   {formatDollars(item.depositPaidCents)} paid
                                 </p>
                                 {item.discountCode && (
-                                  <span className="inline-block mt-1.5 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                  <span className="inline-block mt-1.5 text-sm px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                                     Discount “{item.discountCode}” applied
                                   </span>
                                 )}
                               </div>
-                              <p className="text-lg font-bold whitespace-nowrap tabular-nums bg-gradient-to-r from-cyan-300 to-sky-400 bg-clip-text text-transparent">
+                              <p className="text-lg font-bold whitespace-nowrap tabular-nums text-brand">
                                 {formatDollars(item.balanceDueCents)}
                               </p>
                             </div>
                             <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.985 }}>
-                              <GradientButton
-                                variant="aqua"
+                              <BrandButton
                                 className="w-full"
                                 onClick={() => handlePay(item)}
                                 disabled={payingId !== null}
@@ -708,34 +686,34 @@ export default function PayBalance() {
                                 {payingId === item.id
                                   ? "Redirecting to checkout..."
                                   : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
-                              </GradientButton>
+                              </BrandButton>
                             </motion.div>
                           </motion.div>
                         ))}
                       </motion.div>
 
-                      <div className="border-t border-white/10 pt-4 flex justify-between items-center">
-                        <span className="text-white/80 font-medium">
+                      <div className="border-t border-line pt-4 flex justify-between items-center">
+                        <span className="text-ink/85 font-medium">
                           Total remaining
                         </span>
-                        <span className="text-2xl font-bold text-white tabular-nums">
+                        <span className="text-2xl font-bold text-ink tabular-nums">
                           {formatDollars(summary.totalDueCents)}
                         </span>
                       </div>
 
-                      <p className="text-white/40 text-xs">
+                      <p className="text-ink/70 text-sm">
                         A 3.6% card processing fee is added at checkout. To avoid the
                         fee, pay via Zelle or check — email{" "}
                         <a
                           href="mailto:theacappellaworkshop@gmail.com"
-                          className="text-sky-custom underline"
+                          className="text-brand-second underline"
                         >
                           theacappellaworkshop@gmail.com
                         </a>
                         .
                       </p>
 
-                      <p className="flex items-center justify-center gap-1.5 text-white/30 text-xs">
+                      <p className="flex items-center justify-center gap-1.5 text-ink/70 text-sm">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         Secure checkout powered by Stripe
                       </p>
@@ -748,14 +726,14 @@ export default function PayBalance() {
                           initial={{ scale: 0, rotate: -10 }}
                           animate={{ scale: 1, rotate: 0 }}
                           transition={{ type: "spring", stiffness: 240, damping: 15, delay: 0.05 }}
-                          className="w-16 h-16 rounded-full bg-gradient-to-br from-teal-custom to-sky-custom flex items-center justify-center mb-4 shadow-lg shadow-teal-500/30"
+                          className="w-16 h-16 rounded-full bg-brand-third flex items-center justify-center mb-4"
                         >
                           <Check className="text-white" size={32} strokeWidth={3} />
                         </motion.div>
-                        <h2 className="text-xl font-bold text-white mb-1">
+                        <h2 className="text-xl font-bold text-ink mb-1">
                           You're all paid up!
                         </h2>
-                        <p className="text-white/50 text-sm">
+                        <p className="text-ink/70 text-sm">
                           There's no remaining balance on your account. Nothing more to
                           pay.
                         </p>
@@ -763,7 +741,7 @@ export default function PayBalance() {
 
                       {summary.history.length > 0 && (
                         <div>
-                          <h3 className="text-sm font-semibold text-white/70 uppercase tracking-wide mb-3">
+                          <h3 className="text-sm font-semibold text-ink/75 uppercase tracking-wide mb-3">
                             Purchase history
                           </h3>
                           <motion.div
@@ -776,23 +754,23 @@ export default function PayBalance() {
                               <motion.div
                                 key={h.id}
                                 variants={rowItem}
-                                className="p-4 rounded-xl bg-white/5 border border-white/10 transition-colors hover:bg-white/[0.08]"
+                                className="p-4 rounded-lg bg-mist border border-line transition-colors hover:bg-mist-deep"
                               >
                                 <div className="flex justify-between items-start gap-3">
                                   <div>
                                     {h.studentName && (
-                                      <p className="text-sky-custom text-xs font-semibold mb-0.5">
+                                      <p className="text-brand-second text-sm font-semibold mb-0.5">
                                         {h.studentName}
                                       </p>
                                     )}
-                                    <p className="text-white font-medium">
+                                    <p className="text-ink font-medium">
                                       {h.locationName} — {h.weekLabel}
                                     </p>
                                     <span
-                                      className={`inline-flex items-center gap-1 mt-1.5 text-xs px-2 py-0.5 rounded-full ${
+                                      className={`inline-flex items-center gap-1 mt-1.5 text-sm px-2 py-0.5 rounded-full ${
                                         h.status === "paid_in_full"
-                                          ? "bg-teal-500/20 text-teal-200 border border-teal-500/30"
-                                          : "bg-amber-500/20 text-amber-200 border border-amber-500/30"
+                                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                          : "bg-amber-50 text-amber-800 border border-amber-300"
                                       }`}
                                     >
                                       {h.status === "paid_in_full" && (
@@ -803,12 +781,12 @@ export default function PayBalance() {
                                         : "Deposit paid"}
                                     </span>
                                     {h.discountCode && (
-                                      <span className="inline-block ml-1.5 mt-1.5 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                      <span className="inline-block ml-1.5 mt-1.5 text-sm px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                                         “{h.discountCode}” applied
                                       </span>
                                     )}
                                   </div>
-                                  <p className="text-lg font-bold text-teal-custom whitespace-nowrap tabular-nums">
+                                  <p className="text-lg font-bold text-brand whitespace-nowrap tabular-nums">
                                     {formatDollars(h.amountPaidCents)}
                                   </p>
                                 </div>
@@ -818,34 +796,35 @@ export default function PayBalance() {
                         </div>
                       )}
 
-                      <div className="border-t border-white/10 pt-4 flex justify-between items-center">
-                        <span className="text-white/80 font-medium">Total paid</span>
-                        <span className="text-2xl font-bold text-white tabular-nums">
+                      <div className="border-t border-line pt-4 flex justify-between items-center">
+                        <span className="text-ink/85 font-medium">Total paid</span>
+                        <span className="text-2xl font-bold text-ink tabular-nums">
                           {formatDollars(summary.totalPaidCents)}
                         </span>
                       </div>
                       <div className="flex justify-between items-center text-sm">
-                        <span className="text-white/60">Balance remaining</span>
-                        <span className="text-white/80 font-semibold tabular-nums">
+                        <span className="text-ink/75">Balance remaining</span>
+                        <span className="text-ink/85 font-semibold tabular-nums">
                           {formatDollars(0)}
                         </span>
                       </div>
                     </>
                   )}
-                </GlassCard>
+                </Panel>
               </motion.div>
             )}
           </AnimatePresence>
 
-          <p className="text-center text-white/40 text-xs mt-8">
+          <p className="text-center text-ink/70 text-sm mt-8">
             Questions? Email{" "}
             <a
               href="mailto:theacappellaworkshop@gmail.com"
-              className="text-sky-custom underline"
+              className="text-brand-second underline"
             >
               theacappellaworkshop@gmail.com
             </a>
           </p>
+        </div>
         </div>
       </div>
     </MotionConfig>

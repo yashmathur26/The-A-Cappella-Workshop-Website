@@ -39,11 +39,10 @@ const InputOTPSlot = React.forwardRef<
     <div
       ref={ref}
       className={cn(
-        // Separated, self-contained boxes styled for the dark/aqua glass theme.
-        "relative flex h-14 w-11 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-xl font-semibold text-white shadow-sm transition-all duration-200 sm:w-12",
-        char && "border-white/30 bg-white/[0.08]",
+        "relative flex h-14 w-11 items-center justify-center rounded-lg border-2 border-line bg-white text-2xl font-bold text-ink transition-all duration-200 sm:w-12",
+        char && "border-ink/40",
         isActive &&
-          "z-10 -translate-y-0.5 border-sky-400/70 bg-sky-500/10 ring-2 ring-sky-500/40",
+          "z-10 border-brand",
         className
       )}
       {...props}
@@ -51,7 +50,7 @@ const InputOTPSlot = React.forwardRef<
       {char}
       {hasFakeCaret && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="h-6 w-px animate-caret-blink bg-sky-300" />
+          <div className="h-6 w-px animate-caret-blink bg-ink" />
         </div>
       )}
     </div>

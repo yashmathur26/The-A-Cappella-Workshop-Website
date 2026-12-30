@@ -91,10 +91,10 @@ export function EditStudentModal({ isOpen, onClose, student }: EditStudentModalP
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="bg-slate-900 border border-white/10">
+      <DialogContent className="bg-white border border-line">
         <DialogHeader>
-          <DialogTitle className="text-white">Edit Student</DialogTitle>
-          <DialogDescription className="text-white/60">
+          <DialogTitle className="text-ink">Edit Student</DialogTitle>
+          <DialogDescription className="text-ink/75">
             Update your student's information.
           </DialogDescription>
         </DialogHeader>
@@ -107,15 +107,15 @@ export function EditStudentModal({ isOpen, onClose, student }: EditStudentModalP
                 name="firstName"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-white">First Name</FormLabel>
+                    <FormLabel className="text-ink">First Name</FormLabel>
                     <FormControl>
                       <Input 
                         {...field} 
-                        className="bg-white/10 border-white/20 text-white placeholder:text-white/60"
+                        className="bg-mist border-line text-ink placeholder:text-ink/60"
                         placeholder="Enter first name"
                       />
                     </FormControl>
-                    <FormMessage className="text-red-400" />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
@@ -125,15 +125,15 @@ export function EditStudentModal({ isOpen, onClose, student }: EditStudentModalP
                 name="lastName"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-white">Last Name</FormLabel>
+                    <FormLabel className="text-ink">Last Name</FormLabel>
                     <FormControl>
                       <Input 
                         {...field} 
-                        className="bg-white/10 border-white/20 text-white placeholder:text-white/60"
+                        className="bg-mist border-line text-ink placeholder:text-ink/60"
                         placeholder="Enter last name"
                       />
                     </FormControl>
-                    <FormMessage className="text-red-400" />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
@@ -144,16 +144,16 @@ export function EditStudentModal({ isOpen, onClose, student }: EditStudentModalP
               name="notes"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-white">Notes (Optional)</FormLabel>
+                  <FormLabel className="text-ink">Notes (Optional)</FormLabel>
                   <FormControl>
                     <Textarea 
                       {...field}
-                      className="bg-white/10 border-white/20 text-white placeholder:text-white/60 resize-none"
+                      className="bg-mist border-line text-ink placeholder:text-ink/60 resize-none"
                       placeholder="Any important notes about your student (allergies, special needs, etc.)"
                       rows={3}
                     />
                   </FormControl>
-                  <FormMessage className="text-red-400" />
+                  <FormMessage className="text-red-700" />
                 </FormItem>
               )}
             />
@@ -163,14 +163,14 @@ export function EditStudentModal({ isOpen, onClose, student }: EditStudentModalP
                 type="button"
                 variant="outline"
                 onClick={onClose}
-                className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+                className="bg-mist border-line text-ink hover:bg-mist-deep"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={editStudentMutation.isPending}
-                className="bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600"
+                className="bg-brand"
               >
                 {editStudentMutation.isPending ? "Updating..." : "Update Student"}
               </Button>

@@ -50,13 +50,13 @@ export function ForgotPasswordModal() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button 
-          className="text-sky-custom hover:text-teal-custom text-sm cursor-pointer"
+          className="text-brand-second hover:text-brand text-sm cursor-pointer"
           data-testid="button-forgot-password"
         >
           Forgot password?
         </button>
       </DialogTrigger>
-      <DialogContent className="bg-gray-900 border-gray-700 text-white max-w-md">
+      <DialogContent className="bg-white border-line text-ink max-w-md">
         <DialogHeader>
           <DialogTitle>Reset Your Password</DialogTitle>
         </DialogHeader>
@@ -68,7 +68,7 @@ export function ForgotPasswordModal() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="bg-white/10 border-white/20 text-white placeholder:text-white/50"
+              className="bg-mist border-line text-ink placeholder:text-ink/60"
               placeholder="Enter your email address"
               data-testid="input-reset-email"
             />
@@ -78,7 +78,7 @@ export function ForgotPasswordModal() {
               type="button"
               variant="outline"
               onClick={() => setOpen(false)}
-              className="border-white/20 bg-white/5 hover:bg-white/10 text-white hover:text-white"
+              className="border-line bg-mist hover:bg-mist-deep text-ink hover:text-ink"
               data-testid="button-cancel-reset"
             >
               Cancel
@@ -86,7 +86,7 @@ export function ForgotPasswordModal() {
             <Button
               type="submit"
               disabled={isLoading}
-              className="bg-blue-600 hover:bg-blue-700 text-white"
+              className="bg-brand hover:bg-brand-deep text-white"
               data-testid="button-send-reset"
             >
               {isLoading ? "Sending..." : "Send Reset Link"}

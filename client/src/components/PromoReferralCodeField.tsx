@@ -24,8 +24,8 @@ export function PromoReferralCodeField({
 }: PromoReferralCodeFieldProps) {
   const isModal = variant === "modal";
   const inputClass = isModal
-    ? "mt-1.5 bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-white/40"
-    : "bg-white/10 border-white/20 text-white placeholder:text-white/50";
+    ? "bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
+    : "bg-white border-line text-ink placeholder:text-ink/60";
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -38,12 +38,12 @@ export function PromoReferralCodeField({
     <div>
       <Label
         htmlFor={isModal ? "modal-promo-code" : undefined}
-        className={`text-white text-sm mb-2 block ${isModal ? "text-white/90 font-medium" : ""}`}
+        className={`text-ink text-sm mb-2 block ${isModal ? "text-ink/85 font-medium" : ""}`}
       >
         Promo/Referral Code (Optional)
       </Label>
       {isModal && (
-        <p className="text-white/50 text-xs mb-2">
+        <p className="text-ink/70 text-sm mb-2">
           Parent code (e.g. TREE) or teacher/TA name (e.g. Joe)
         </p>
       )}
@@ -62,7 +62,7 @@ export function PromoReferralCodeField({
             type="button"
             onClick={onRemove}
             disabled={isApplying}
-            className="px-3 py-2 shrink-0 bg-red-500/20 border border-red-400/30 text-red-200 rounded hover:bg-red-500/30 transition-colors disabled:opacity-50"
+            className="px-3 py-2 shrink-0 bg-red-50 border border-red-200 text-red-700 rounded hover:bg-red-100 transition-colors disabled:opacity-50"
             aria-label="Remove code"
           >
             <X size={16} />
@@ -72,21 +72,21 @@ export function PromoReferralCodeField({
             type="button"
             onClick={onSubmit}
             disabled={isApplying || !promoCode.trim()}
-            className="px-3 py-2 shrink-0 bg-sky-custom/20 border border-sky-custom/30 text-sky-200 rounded hover:bg-sky-custom/30 transition-colors disabled:opacity-50"
+            className="px-3 py-2 shrink-0 bg-mist border border-line text-brand rounded hover:bg-mist-deep transition-colors disabled:opacity-50"
             aria-label="Apply code"
           >
             <Tag size={16} />
           </button>
         )}
       </div>
-      {promoError && <p className="text-red-400 text-xs mt-1">{promoError}</p>}
+      {promoError && <p className="text-red-700 text-sm mt-1">{promoError}</p>}
       {CartManager.getPromoCode() && (
-        <p className="text-green-400 text-xs mt-1">
+        <p className="text-emerald-800 text-sm mt-1">
           Code &quot;{CartManager.getPromoCode()}&quot; applied!
         </p>
       )}
       {CartManager.getParentReferralCode() && (
-        <p className="text-green-400 text-xs mt-1">
+        <p className="text-emerald-800 text-sm mt-1">
           {CartManager.getReferralDiscountCents() > 0
             ? `Code "${CartManager.getReferralCodeDisplay()}" applied — $${CartManager.getReferralDiscountCents() / 100} off!`
             : `Referral from ${CartManager.getReferralCodeDisplay()} recorded!`}

@@ -61,14 +61,20 @@ export default {
           border: "var(--sidebar-border)",
           ring: "var(--sidebar-ring)",
         },
-        // Brand accents (were used site-wide but never registered — so their
-        // base utilities silently dropped in production). Inline HSL + the alpha
-        // placeholder so text-/bg-/border-/from-*-custom AND their /opacity
-        // variants all generate. Values mirror the CSS vars in index.css.
-        navy: "hsl(217 33% 8% / <alpha-value>)",
-        "indigo-custom": "hsl(227 75% 51% / <alpha-value>)",
-        "sky-custom": "hsl(199 89% 48% / <alpha-value>)",
-        "teal-custom": "hsl(174 72% 56% / <alpha-value>)",
+        // Brand palette. Values are RGB triplets set per location in index.css,
+        // so every utility (including /opacity variants) follows the location.
+        brand: {
+          DEFAULT: "rgb(var(--brand) / <alpha-value>)",
+          deep: "rgb(var(--brand-deep) / <alpha-value>)",
+          second: "rgb(var(--brand-second) / <alpha-value>)",
+          third: "rgb(var(--brand-third) / <alpha-value>)",
+        },
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        mist: {
+          DEFAULT: "rgb(var(--mist) / <alpha-value>)",
+          deep: "rgb(var(--mist-deep) / <alpha-value>)",
+        },
+        line: "rgb(var(--line) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-sans)"],

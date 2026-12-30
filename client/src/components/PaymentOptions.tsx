@@ -53,13 +53,13 @@ export function PaymentOptions({ registrationIds, totalAmount, onCancel }: Payme
 
   return (
     <div className="space-y-6">
-      <Card className="bg-black/20 backdrop-blur-lg border border-white/10">
+      <Card className="bg-white border border-line">
         <CardHeader>
-          <CardTitle className="text-white flex items-center">
-            <CreditCard className="w-5 h-5 mr-2 text-sky-custom" />
+          <CardTitle className="text-ink flex items-center">
+            <CreditCard className="w-5 h-5 mr-2 text-brand-second" />
             Choose Payment Option
           </CardTitle>
-          <CardDescription className="text-white/60">
+          <CardDescription className="text-ink/75">
             Select how you'd like to pay for your camp registration(s)
           </CardDescription>
         </CardHeader>
@@ -69,20 +69,20 @@ export function PaymentOptions({ registrationIds, totalAmount, onCancel }: Payme
             <div className="flex items-center space-x-3">
               <RadioGroupItem value="full" id="full" />
               <Label htmlFor="full" className="flex-1 cursor-pointer">
-                <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
+                <Card className="bg-mist border-line hover:bg-mist-deep transition-colors">
                   <CardContent className="p-4">
                     <div className="flex justify-between items-start mb-2">
                       <div>
-                        <h3 className="text-white font-semibold">Pay in Full</h3>
-                        <p className="text-white/60 text-sm">Complete payment today</p>
+                        <h3 className="text-ink font-semibold">Pay in Full</h3>
+                        <p className="text-ink/75 text-sm">Complete payment today</p>
                       </div>
-                      <Badge className="bg-green-500/20 text-green-300 border-green-500/30">
+                      <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200">
                         Save Money
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-2xl font-bold text-white">${totalAmount}</span>
-                      <span className="text-green-400 text-sm">✓ No additional fees</span>
+                      <span className="text-2xl font-bold text-ink">${totalAmount}</span>
+                      <span className="text-emerald-800 text-sm">✓ No additional fees</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -93,30 +93,30 @@ export function PaymentOptions({ registrationIds, totalAmount, onCancel }: Payme
             <div className="flex items-center space-x-3">
               <RadioGroupItem value="deposit" id="deposit" />
               <Label htmlFor="deposit" className="flex-1 cursor-pointer">
-                <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
+                <Card className="bg-mist border-line hover:bg-mist-deep transition-colors">
                   <CardContent className="p-4">
                     <div className="flex justify-between items-start mb-2">
                       <div>
-                        <h3 className="text-white font-semibold">Pay Deposit</h3>
-                        <p className="text-white/60 text-sm">Secure your spot with a deposit</p>
+                        <h3 className="text-ink font-semibold">Pay Deposit</h3>
+                        <p className="text-ink/75 text-sm">Secure your spot with a deposit</p>
                       </div>
-                      <Badge className="bg-blue-500/20 text-blue-300 border-blue-500/30">
+                      <Badge className="bg-mist text-brand border-line">
                         Popular
                       </Badge>
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-2xl font-bold text-white">${depositAmount}</span>
-                        <span className="text-white/60 text-sm">Today</span>
+                        <span className="text-2xl font-bold text-ink">${depositAmount}</span>
+                        <span className="text-ink/75 text-sm">Today</span>
                       </div>
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-white/80">Remaining balance:</span>
-                        <span className="text-orange-400 font-semibold">${remainingBalance}</span>
+                        <span className="text-ink/85">Remaining balance:</span>
+                        <span className="text-amber-800 font-semibold">${remainingBalance}</span>
                       </div>
-                      <div className="bg-orange-500/10 border border-orange-500/20 rounded-lg p-3 mt-2">
+                      <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 mt-2">
                         <div className="flex items-start space-x-2">
-                          <AlertCircle className="w-4 h-4 text-orange-400 mt-0.5 flex-shrink-0" />
-                          <div className="text-orange-300 text-xs">
+                          <AlertCircle className="w-4 h-4 text-amber-800 mt-0.5 flex-shrink-0" />
+                          <div className="text-amber-800 text-xs">
                             <p className="font-medium mb-1">Non-refundable deposit</p>
                             <p>We'll email you an invoice for the remaining ${remainingBalance} prior to the start of the program.</p>
                           </div>
@@ -129,25 +129,25 @@ export function PaymentOptions({ registrationIds, totalAmount, onCancel }: Payme
             </div>
           </RadioGroup>
 
-          <div className="bg-white/5 border border-white/10 rounded-lg p-4">
-            <h4 className="text-white font-medium mb-2">Payment Method</h4>
-            <div className="flex gap-2 text-sm text-white/60">
-              <span className="bg-white/10 px-3 py-2 rounded">💳 Credit/Debit Cards</span>
+          <div className="bg-mist border border-line rounded-lg p-4">
+            <h4 className="text-ink font-medium mb-2">Payment Method</h4>
+            <div className="flex gap-2 text-sm text-ink/75">
+              <span className="bg-mist px-3 py-2 rounded">💳 Credit/Debit Cards</span>
             </div>
-            <p className="text-white/50 text-xs mt-2">Secure checkout powered by Stripe</p>
+            <p className="text-ink/70 text-xs mt-2">Secure checkout powered by Stripe</p>
           </div>
 
           <div className="flex space-x-3">
             <Button
               onClick={onCancel}
               variant="outline"
-              className="flex-1 bg-white/10 border-white/20 text-white hover:bg-white/20"
+              className="flex-1 bg-mist border-line text-ink hover:bg-mist-deep"
             >
               Cancel
             </Button>
             <Button
               onClick={handlePayment}
-              className="flex-1 btn-gradient"
+              className="flex-1"
               disabled={checkoutMutation.isPending}
             >
               <DollarSign className="w-4 h-4 mr-2" />

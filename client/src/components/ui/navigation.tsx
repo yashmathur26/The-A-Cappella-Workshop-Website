@@ -66,92 +66,76 @@ export function Navigation({ cartCount = 0 }: NavigationProps) {
   ];
 
   return (
-    <nav className="sticky top-0 z-50 glass-card border-b border-white/10">
-      <div className="max-w-7xl mx-auto px-5 lg:px-8">
-        {/* Balanced 3-zone bar: logo left · centered links · actions right.
-            Fixed ~64px height with cohesive (not stretched) link spacing. */}
-        <div className="flex md:grid md:grid-cols-[1fr_auto_1fr] items-center justify-between h-16 gap-4">
-          {/* Logo (left) */}
-          <Link href={getHomeUrl()} className="flex items-center gap-3 justify-self-start min-w-0">
+    <nav className="sticky top-0 z-50 bg-brand text-white">
+      <div className="mx-auto max-w-[1360px] px-5 lg:px-10">
+        <div className="flex h-[72px] items-center justify-between gap-6 lg:h-[92px]">
+          <Link href={getHomeUrl()} className="flex shrink-0 items-center gap-3" onClick={() => setIsMenuOpen(false)}>
             <img
               src={shopLogo}
               alt="The A Cappella Workshop Logo"
-              className="w-9 h-9 rounded-full object-cover logo-no-white shrink-0"
+              className="h-12 w-12 rounded-full object-cover lg:h-16 lg:w-16"
             />
-            <span className="text-base lg:text-lg font-bold text-white brand-text whitespace-nowrap">The A Cappella Workshop</span>
+            <span className="max-w-[9.5rem] text-lg font-black leading-[1.1] tracking-tight lg:text-xl lg:leading-[1.1]">The A Cappella Workshop</span>
           </Link>
 
-          {/* Primary nav (centered) */}
-          <div className="hidden md:flex items-center gap-6 lg:gap-9 justify-self-center">
+          <div className="hidden items-center gap-6 lg:flex xl:gap-9">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`nav-link text-sm text-white/75 hover:text-white transition-colors relative ${
-                  isActive(link.href) ? 'active' : ''
-                }`}
+                aria-current={isActive(link.href) ? 'page' : undefined}
+                className="link-draw whitespace-nowrap text-base font-bold uppercase tracking-tight"
               >
                 {link.label}
               </Link>
             ))}
           </div>
 
-          {/* Actions (right) */}
-          <div className="flex items-center gap-4 justify-self-end">
-            <Link
-              href={getRegistrationUrl()}
-              className="hidden md:inline-flex btn-gradient px-5 py-2 rounded-full text-white font-medium hover:text-white text-sm whitespace-nowrap"
-            >
+          <div className="flex items-center gap-5">
+            <Link href={getRegistrationUrl()} className="btn btn-white hidden whitespace-nowrap !px-6 lg:inline-flex">
               Register Now
             </Link>
 
-            <Link href={getRegistrationUrl()} className="hidden md:block relative">
-              <ShoppingCart className="text-white/80 hover:text-white cursor-pointer" size={18} />
+            <Link href={getRegistrationUrl()} aria-label="Cart" className="relative hidden lg:block">
+              <ShoppingCart size={22} />
               {currentCartCount > 0 && (
-                <span className="cart-badge absolute -top-2 -right-2 text-xs text-white rounded-full w-4 h-4 flex items-center justify-center">
+                <span className="absolute -right-2.5 -top-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-xs font-black text-brand">
                   {currentCartCount}
                 </span>
               )}
             </Link>
 
-            {/* Mobile menu button */}
             <button
-              className="md:hidden text-white"
+              className="-mr-2 p-2 lg:hidden"
+              aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={isMenuOpen}
               onClick={() => setIsMenuOpen(!isMenuOpen)}
             >
-              {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
+              {isMenuOpen ? <X size={28} /> : <Menu size={28} />}
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Mobile Menu */}
-        {isMenuOpen && (
-          <div className="md:hidden mt-4 py-4 border-t border-white/10">
-            <div className="flex flex-col space-y-4 items-center text-center">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`text-white/80 hover:text-white transition-colors ${
-                    isActive(link.href) ? (currentLocation === 'wayland' ? 'text-purple-400' : currentLocation === 'newton-wellesley' ? 'text-emerald-400' : 'text-sky-custom') : ''
-                  }`}
-                  onClick={() => setIsMenuOpen(false)}
-                >
-                  {link.label}
-                </Link>
-              ))}
-              <div className="space-y-3 w-full flex justify-center">
-                <Link
-                  href={getRegistrationUrl()}
-                  className="btn-gradient px-6 py-2 rounded-full text-white font-medium inline-block text-center flex items-center justify-center"
-                  onClick={() => setIsMenuOpen(false)}
-                >
-                  Register Now
-                </Link>
-              </div>
-            </div>
+      <div className="fold absolute inset-x-0 top-full bg-brand lg:!hidden" data-open={isMenuOpen}>
+        <div>
+          <div className="flex flex-col border-t border-white/25 px-5 pb-6 pt-2">
+            {navLinks.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                aria-current={isActive(link.href) ? 'page' : undefined}
+                className="border-b border-white/25 py-4 text-xl font-bold uppercase tracking-tight"
+                onClick={() => setIsMenuOpen(false)}
+              >
+                {link.label}
+              </Link>
+            ))}
+            <Link href={getRegistrationUrl()} className="btn btn-white mt-6" onClick={() => setIsMenuOpen(false)}>
+              Register Now
+            </Link>
           </div>
-        )}
+        </div>
       </div>
     </nav>
   );

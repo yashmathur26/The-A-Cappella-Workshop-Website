@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react';
 import { Mail, Instagram, Linkedin, Facebook } from 'lucide-react';
+import shopLogo from '@assets/Screenshot_2025-12-23_at_10.11.39_PM_1766545901890.png';
 
-export function Footer() {
+export function Footer({ children }: { children?: ReactNode }) {
   const socialLinks = [
     {
       name: 'Email',
@@ -29,29 +31,27 @@ export function Footer() {
   ];
 
   return (
-    <footer className="mt-auto py-10 border-t border-white/8">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="flex flex-col md:flex-row items-center justify-center gap-2 md:gap-6">
-          {socialLinks.map((social) => {
-            const Icon = social.icon;
-            return (
+    <footer className="bg-brand text-white">
+      <div className="wrap grid items-center gap-8 py-12 lg:grid-cols-[auto_1fr_auto] lg:gap-14">
+        <img src={shopLogo} alt="" className="h-24 w-24 rounded-full" />
+        <ul className="flex flex-col gap-x-8 gap-y-4 sm:flex-row sm:flex-wrap">
+          {socialLinks.map(({ name, icon: Icon, href, label }) => (
+            <li key={name}>
               <a
-                key={social.name}
-                href={social.href}
-                target={social.name !== 'Email' ? '_blank' : undefined}
-                rel={social.name !== 'Email' ? 'noopener noreferrer' : undefined}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-white/55 hover:text-white hover:bg-white/5 transition-colors"
+                href={href}
+                target={name !== 'Email' ? '_blank' : undefined}
+                rel={name !== 'Email' ? 'noopener noreferrer' : undefined}
+                className="inline-flex items-center gap-2.5 font-bold"
               >
-                <Icon size={17} />
-                <span className="text-sm font-medium">{social.label}</span>
+                <Icon size={20} />
+                <span className="link-draw">{label}</span>
               </a>
-            );
-          })}
-        </div>
-        <div className="mt-6 text-center">
-          <p className="text-xs text-white/40">
-            © {new Date().getFullYear()} The A Cappella Workshop. All rights reserved.
-          </p>
+            </li>
+          ))}
+        </ul>
+        <div className="text-base lg:text-right">
+          {children}
+          <p>© {new Date().getFullYear()} The A Cappella Workshop. All rights reserved.</p>
         </div>
       </div>
     </footer>

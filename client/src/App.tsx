@@ -1,5 +1,5 @@
 import { Switch, Route, useLocation } from "wouter";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -32,6 +32,7 @@ function LocationAwareHome({ location: routeLocation }: { location: 'lexington' 
 function LocationAwareRegistration({ location: routeLocation }: { location: 'lexington' | 'newton-wellesley' | 'wayland' }) {
   const { setLocation, currentLocation } = useLocationContext();
   const [location] = useLocation();
+  const hasSynced = useRef(false);
   
   useEffect(() => {
     // Always set the location based on the route, regardless of current location
@@ -40,7 +41,15 @@ function LocationAwareRegistration({ location: routeLocation }: { location: 'lex
   
   // If user switches location while on registration page, redirect to home for that location
   useEffect(() => {
-    if (currentLocation !== routeLocation && (location.includes('/register') || location.includes('/camp-registration'))) {
+    if (currentLocation === routeLocation) {
+      hasSynced.current = true;
+      return;
+    }
+    // On a direct visit the context still holds its default until the effect
+    // above applies, which isn't the user switching location.
+    if (!hasSynced.current) return;
+
+    if (location.includes('/register') || location.includes('/camp-registration')) {
       // User changed location while on registration page - redirect to home
       if (currentLocation === 'lexington') {
         window.location.href = '/';
@@ -61,6 +70,11 @@ function Router() {
   // Track visits automatically
   useVisitTracker();
   
+  // Start each page at the top (registration handles its own #week links)
+  useEffect(() => {
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [location]);
+
   // Show footer on all pages except registration and pay-balance
   const showFooter = !location.startsWith('/camp-registration') && 
                      !location.startsWith('/register') &&
@@ -102,12 +116,11 @@ function Router() {
         <Route path="/success" component={Status} />
         <Route component={NotFound} />
       </Switch>
-      {showFooter && <Footer />}
-      {/* Visitor Counter - Fixed bottom left, only on home pages and desktop */}
-      {(location === '/' || location === '/newton' || location === '/wayland') && (
-        <div className="hidden lg:block fixed bottom-4 left-4 z-30">
-          <VisitorStats />
-        </div>
+      {showFooter && (
+        <Footer>
+          {/* Visitor counter: home pages only */}
+          {(location === '/' || location === '/newton' || location === '/wayland') && <VisitorStats />}
+        </Footer>
       )}
     </>
   );

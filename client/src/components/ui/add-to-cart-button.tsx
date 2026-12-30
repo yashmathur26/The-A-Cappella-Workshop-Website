@@ -53,7 +53,7 @@ export function AddToCartButton({
       disabled={disabled}
       whileTap={{ scale: 0.97 }}
       className={cn(
-        "relative w-full py-2.5 text-sm font-medium min-h-[44px] rounded-full inline-flex items-center justify-center overflow-hidden ring-1 ring-inset ring-white/15 disabled:opacity-50",
+        "relative w-full py-2.5 text-base font-bold min-h-[48px] rounded-lg inline-flex items-center justify-center overflow-hidden disabled:opacity-50",
         colorClass,
       )}
     >

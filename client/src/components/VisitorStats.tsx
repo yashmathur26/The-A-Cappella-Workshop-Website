@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Users } from 'lucide-react';
-import { GlassCard } from '@/components/ui/glass-card';
 
 interface VisitorStats {
   totalVisits: number;
@@ -42,20 +40,9 @@ export function VisitorStats() {
   }
 
   return (
-    <GlassCard className="p-3 lg:p-4 inline-block backdrop-blur-md">
-      <div className="flex items-center gap-2 lg:gap-3">
-        <Users className="text-teal-custom" size={16} />
-        <div className="text-xs lg:text-sm">
-          <div className="text-white/90">
-            <span className="font-semibold">{stats.totalVisits.toLocaleString()}</span> <span className="hidden sm:inline">unique visitors</span><span className="sm:hidden">visitors</span>
-          </div>
-          {stats.visitsToday > 0 && (
-            <div className="text-white/70 text-xs">
-              {stats.visitsToday} today
-            </div>
-          )}
-        </div>
-      </div>
-    </GlassCard>
+    <p>
+      <span className="font-bold tabular-nums">{stats.totalVisits.toLocaleString()}</span> unique visitors
+      {stats.visitsToday > 0 && <span className="tabular-nums"> · {stats.visitsToday} today</span>}
+    </p>
   );
 }
