@@ -220,6 +220,8 @@ if (stripe) {
             // so an error there can't skip it.
             const { syncFromCheckout } = await import("./parent-sync");
             await syncFromCheckout(stripe, session);
+            const { expensesSoon } = await import("./expenses");
+            expensesSoon();
           }
         }
 

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
+import type { AdminExpenses } from "@shared/admin";
 import { isShown, SHOWN_LOCATIONS, LOCATIONS, NO_LINKS, type FormsSetting, type SummerLinks } from "@shared/site-settings";
 import { FormError } from "@/components/ui/field";
 import { api } from "@/lib/session";
 import { useSave, useSettings } from "./settings";
-import { inputClass, Load } from "./ui";
+import { queryClient } from "@/lib/queryClient";
+import { inputClass, Load, useAdmin } from "./ui";
 
 const FORMS: { key: keyof SummerLinks; title: string; note: string; optional?: boolean }[] = [
   { key: "lexington", title: SHOWN_LOCATIONS.length > 1 ? "Lexington registration" : "Registration form", note: "Step 2 of signing up" },
@@ -12,7 +14,7 @@ const FORMS: { key: keyof SummerLinks; title: string; note: string; optional?: b
   { key: "wayland", title: "Wayland registration", note: "Step 2 of signing up" },
   { key: "health", title: "Health and emergency form", note: "Parents fill this in after paying" },
   { key: "questionnaire", title: "Student questionnaire", note: "Students fill this in after paying", optional: true },
-  { key: "tracker", title: "Tracker sheet", note: "Where the website reads who paid by Zelle or check" },
+  { key: "tracker", title: "Tracker sheet", note: "Every sign-up, a tab for each week, and your expenses" },
 ];
 const plain = (url: string) => url.replace(/\?embedded=true$/, "").replace(/\/export\?format=csv&gid=(\d+)$/, "/edit#gid=$1");
 
@@ -73,7 +75,7 @@ function FormRow({ form, year, all }: { form: (typeof FORMS)[number]; year: numb
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }} className="mt-3">
           <input aria-label={`Link for ${form.title}`} value={draft} autoFocus onChange={(e) => { setDraft(e.target.value); setProblem(null); }} placeholder={isSheet ? "https://docs.google.com/spreadsheets/…" : "https://forms.gle/…"} className={inputClass} />
-          <p className="mt-1">{isSheet ? 'Open the right tab of the sheet and copy its address. Sharing has to be on for "Anyone with the link".' : `In Google Forms, press Send, then the link icon, and copy that.${form.optional ? " Leave it empty to stop asking for this form." : ""}`}</p>
+          <p className="mt-1">{isSheet ? 'Open the right tab of the sheet and copy its address. The website tells you if it needs to be shared first.' : `In Google Forms, press Send, then the link icon, and copy that.${form.optional ? " Leave it empty to stop asking for this form." : ""}`}</p>
           {problem && <p role="alert" className="mt-3 rounded-lg bg-mist px-4 py-3">{problem} <button type="button" onClick={() => void submit(true)} className="font-bold text-brand underline">Use it anyway</button></p>}
           {error && <div className="mt-3"><FormError>{error}</FormError></div>}
           <div className="mt-4 flex gap-3">
@@ -87,6 +89,41 @@ function FormRow({ form, year, all }: { form: (typeof FORMS)[number]; year: numb
   );
 }
 
+function ExpensesSheet({ year }: { year: number }) {
+  const path = `expenses?year=${year}`;
+  const { data } = useAdmin<AdminExpenses>(path);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!data) return null;
+  const update = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      queryClient.setQueryData([`/api/admin/${path}`], await api<AdminExpenses>("POST", `/api/admin/${path}`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const state = !data.on
+    ? data.account ? "This only runs on the live website." : "This isn't set up yet. It needs the Google key in Railway (GOOGLE_SERVICE_ACCOUNT_KEY)."
+    : !data.hasSheet ? `Add the Summer ${year} tracker sheet above, and it starts by itself.`
+    : data.problem ?? (data.at ? `Up to date. Last checked ${new Date(data.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "It hasn't run yet. It starts within a minute of the website starting.");
+  return (
+    <section className="mt-12">
+      <h2 className="text-2xl font-black text-brand">Expenses sheet</h2>
+      <p className="mt-3">The website fills in the tracker sheet by itself: who signed up for each week, card payments, and which forms are done.</p>
+      <p className="mt-2"><strong>Zelle, checks and PayPal:</strong> the website can't see these. On the week's tab, set Payment Status and Payment Method, and type the amount under Net.</p>
+      <p className="mt-2"><strong>To cancel someone:</strong> set their Payment Status to CANCELLED. If you delete their row, the website adds it back.</p>
+      <p role="status" className="mt-4 font-bold">{state}</p>
+      {data.notes.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5">{data.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      {error && <div className="mt-3"><FormError>{error}</FormError></div>}
+      {data.on && data.hasSheet && <button type="button" onClick={() => void update()} disabled={busy} className="btn btn-line mt-4 !px-5 !py-3">{busy ? "Updating…" : "Update now"}</button>}
+    </section>
+  );
+}
+
 export function FormLinks({ year }: { year: number }) {
   return (
     <section className="max-w-3xl">
@@ -95,6 +132,7 @@ export function FormLinks({ year }: { year: number }) {
       <Load query={useSettings()} what="forms">
         {(all) => <ul className="mt-4 border-t border-line">{FORMS.filter((f) => !LOCATIONS.some((l) => l.id === f.key && !isShown(l.id))).map((f) => <FormRow key={f.key} form={f} year={year} all={all.forms.value} />)}</ul>}
       </Load>
+      <ExpensesSheet key={year} year={year} />
     </section>
   );
 }

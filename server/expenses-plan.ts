@@ -1,0 +1,383 @@
+import type { CampWeekSetting } from "@shared/site-settings";
+import { isShown, LOCATIONS, weekLabel } from "@shared/site-settings";
+import { classifyPayment, namesLikelySame, normalizeChildName, trackerColumns, type SheetRow } from "./balance";
+import type { Cell, SheetRequest, Tab } from "./google-sheets";
+
+/**
+ * Works out what to change in a summer's expenses workbook: one tab per camp
+ * week, an Expenses tab for costs, and a Summary tab. Nothing here talks to
+ * Google, so it can be checked against a copy of a sheet.
+ *
+ * What people type wins. The website only moves a payment forward (not paid,
+ * deposit, full), and never touches FINANCIAL AID, 1/2 OFF or CANCELLED.
+ */
+export type Level = "none" | "deposit" | "full";
+const RANK: Record<Level, number> = { none: 0, deposit: 1, full: 2 };
+const higher = (a: Level, b: Level) => (RANK[a] >= RANK[b] ? a : b);
+
+/** What Stripe has for one student's week. `net` is dollars after Stripe's fee, or null until Stripe has worked it out. */
+export type Card = { level: Level; net: number | null; refunded: boolean };
+export type SignupWeek = { weekId: string; paid: Level; card: Card | null; cancelled: boolean; dueCents: number; priceCents: number };
+export type Signup = {
+  name: string; emails: string[]; parentName: string; parentEmail: string; studentEmail: string; code: string; notes: string;
+  /** Null when that form isn't asked for this summer. */
+  health: boolean | null; questionnaire: boolean | null;
+  weeks: SignupWeek[];
+  /** Their rows on the sign-up tab. */
+  rows: SheetRow[];
+};
+
+type Person = { name: string; emails: string[] };
+const NO_NAME = "name not given";
+
+/** The same student, written differently? Small differences only count when a parent's email matches too. */
+export function samePerson(a: Person, b: Person): boolean {
+  const x = normalizeChildName(a.name), y = normalizeChildName(b.name);
+  const sharesEmail = a.emails.some((e) => b.emails.includes(e));
+  if (x === y) return sharesEmail || (x.includes(" ") && x !== NO_NAME);
+  if (!sharesEmail || !x || !y) return false;
+  if (namesLikelySame(x, y)) return true;
+  // "Nairi" and "Nairi S. Grigoryan"
+  const [short, long] = [x.split(" "), y.split(" ")].sort((p, q) => p.length - q.length);
+  return short[0] === long[0] && short.every((part) => long.includes(part));
+}
+
+// --- Reading a week's tab ------------------------------------------------
+
+const STATUSES = ["NOT PAID", "DEPOSIT PAID", "FULL PAID", "INVOICE SENT", "OVERDUE", "FINANCIAL AID", "1/2 OFF", "CANCELLED"];
+const METHODS = ["Stripe", "Zelle", "Check", "PayPal", "Stripe, Zelle", "Stripe, Check", "Stripe, PayPal"];
+const FORM_STATES = ["Completed", "Sent", "Not Completed"];
+const HEADINGS = ["", "Parent Name", "Parent Email", "Student Name", "Student Email", "Payment Status", "Payment Method", "CODE", "Net", "Health Form", "Student Questionnaire", "Other Info"];
+
+const letter = (col: number) => String.fromCharCode(65 + col);
+const text = (v: Cell | undefined) => String(v ?? "").trim();
+
+export type WeekRow = Person & { at: number; status: string; method: string; net: string; health: string; questionnaire: string };
+export type WeekTab = { tab: Tab; col: Record<"number" | "parent" | "email" | "student" | "studentEmail" | "status" | "method" | "code" | "net" | "health" | "questionnaire" | "notes", number>; head: number; total: number; people: WeekRow[] };
+
+/** Columns are found by heading: they aren't in the same order on every tab. */
+export function readWeekTab(tab: Tab): WeekTab | null {
+  const head = tab.rows.slice(0, 6).findIndex((r) => { const h = r.map((c) => text(c).toLowerCase()); return h.includes("student name") && h.includes("payment status"); });
+  if (head < 0) return null;
+  const heads = tab.rows[head].map((c) => text(c).toLowerCase());
+  const find = (name: string) => heads.indexOf(name);
+  const col = {
+    number: heads[0] === "" ? 0 : -1, parent: find("parent name"), email: find("parent email"), student: find("student name"), studentEmail: find("student email"),
+    status: find("payment status"), method: find("payment method"), code: find("code"), net: find("net"), health: find("health form"), questionnaire: find("student questionnaire"), notes: find("other info"),
+  };
+  const people: WeekRow[] = [];
+  let total = -1;
+  tab.rows.forEach((r, at) => {
+    if (at <= head || total >= 0) return;
+    const get = (c: number) => (c >= 0 ? text(r[c]) : "");
+    if (!get(col.student) && r.some((c) => /^total/i.test(text(c)))) { total = at; return; }
+    if (!get(col.student) && !get(col.email)) return;
+    people.push({
+      at, name: get(col.student), emails: get(col.email).toLowerCase().split(/[\s,;]+/).filter((e) => e.includes("@")),
+      status: get(col.status).toUpperCase(), method: get(col.method), net: get(col.net), health: get(col.health), questionnaire: get(col.questionnaire),
+    });
+  });
+  return { tab, col, head, total, people };
+}
+
+// --- Names of tabs -------------------------------------------------------
+
+const plain = (s: string) => s.toLowerCase().replace(/[–—]/g, "-").replace(/\s*-\s*/g, "-").replace(/\s+/g, " ").trim();
+export function tabTitle(week: Pick<CampWeekSetting, "location" | "start" | "end">, dates: { start: string; end: string } = week): string {
+  const label = weekLabel(dates).replace(/,.*$/, "").replace(/–/g, "-");
+  return week.location === "lexington" ? label : `${LOCATIONS.find((l) => l.id === week.location)!.name} ${label}`;
+}
+export function findWeekTab<T extends { title: string }>(tabs: T[], week: CampWeekSetting): T | undefined {
+  for (const dates of [week, ...(week.oldDates ?? [])]) {
+    const found = tabs.find((t) => plain(t.title) === plain(tabTitle(week, dates)));
+    if (found) return found;
+  }
+}
+
+// --- Building requests ---------------------------------------------------
+
+const value = (v: Cell) => ({ userEnteredValue: typeof v === "number" ? { numberValue: v } : typeof v === "boolean" ? { boolValue: v } : { stringValue: v } });
+const formula = (f: string) => ({ userEnteredValue: { formulaValue: f } });
+const put = (sheetId: number, rowIndex: number, columnIndex: number, cell: object): SheetRequest =>
+  ({ updateCells: { start: { sheetId, rowIndex, columnIndex }, rows: [{ values: [cell] }], fields: "userEnteredValue" } });
+const dropdown = (sheetId: number, startRowIndex: number, endRowIndex: number, column: number, options: string[]): SheetRequest => ({
+  setDataValidation: {
+    range: { sheetId, startRowIndex, endRowIndex, startColumnIndex: column, endColumnIndex: column + 1 },
+    rule: { condition: { type: "ONE_OF_LIST", values: options.map((userEnteredValue) => ({ userEnteredValue })) }, showCustomUi: true, strict: false },
+  },
+});
+const color = (hex: string) => ({ red: parseInt(hex.slice(0, 2), 16) / 255, green: parseInt(hex.slice(2, 4), 16) / 255, blue: parseInt(hex.slice(4, 6), 16) / 255 });
+const bold = (sheetId: number, startRowIndex: number, endRowIndex: number, startColumnIndex = 0, endColumnIndex = 12): SheetRequest => ({
+  repeatCell: { range: { sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" },
+});
+const dollars = (sheetId: number, startColumnIndex: number, startRowIndex: number, endRowIndex: number): SheetRequest => ({
+  repeatCell: { range: { sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex: startColumnIndex + 1 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "$#,##0.00" } } }, fields: "userEnteredFormat.numberFormat" },
+});
+const widths = (sheetId: number, pixels: number[]): SheetRequest[] => pixels.map((pixelSize, i) =>
+  ({ updateDimensionProperties: { range: { sheetId, dimension: "COLUMNS", startIndex: i, endIndex: i + 1 }, properties: { pixelSize }, fields: "pixelSize" } }));
+const addTab = (sheetId: number, title: string, rowCount: number, columnCount: number, frozenRowCount = 0): SheetRequest =>
+  ({ addSheet: { properties: { sheetId, title, gridProperties: { rowCount, columnCount, frozenRowCount } } } });
+const fill = (sheetId: number, rows: object[][]): SheetRequest => ({ updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 0 }, rows: rows.map((values) => ({ values })), fields: "userEnteredValue" } });
+
+const BLANK_ROWS = 5;
+
+/** A week's tab, laid out like the 2026 ones. */
+export function newWeekTab(week: CampWeekSetting, id: number): { requests: SheetRequest[]; tab: Tab } {
+  const due = new Date(`${week.start}T12:00:00Z`);
+  due.setUTCDate(due.getUTCDate() - 21);
+  const title = tabTitle(week);
+  const heading = `Payments Due: ${due.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })}`;
+  const total = 2 + BLANK_ROWS;
+  const rows: Cell[][] = [[heading], HEADINGS, ...Array.from({ length: BLANK_ROWS }, () => []), ["", "", "", "", "", "TOTAL REVENUE:"]];
+  const range = { sheetId: id, startRowIndex: 2, endRowIndex: 300, startColumnIndex: 0, endColumnIndex: 11 };
+  const rule = (index: number, status: string, hex: string): SheetRequest => ({
+    addConditionalFormatRule: { index, rule: { ranges: [range], booleanRule: { condition: { type: "CUSTOM_FORMULA", values: [{ userEnteredValue: `=$F3="${status}"` }] }, format: { backgroundColor: color(hex) } } } },
+  });
+  return {
+    tab: { id, title, rows },
+    requests: [
+      addTab(id, title, 300, 12, 2),
+      fill(id, rows.map((r) => r.map(value))),
+      put(id, total, 8, formula(`=SUM(I3:I${total})`)),
+      dropdown(id, 2, total, 5, STATUSES), dropdown(id, 2, total, 6, METHODS), dropdown(id, 2, total, 9, FORM_STATES), dropdown(id, 2, total, 10, FORM_STATES),
+      bold(id, 0, 2), bold(id, total, total + 1), dollars(id, 8, 2, 300),
+      rule(0, "FULL PAID", "B6D7A8"), rule(1, "DEPOSIT PAID", "FFE599"), rule(2, "NOT PAID", "EA9999"), rule(3, "OVERDUE", "EA9999"), rule(4, "INVOICE SENT", "F9CB9C"), rule(5, "CANCELLED", "D9D9D9"),
+      ...widths(id, [36, 160, 220, 160, 220, 130, 130, 80, 90, 120, 160, 300]),
+    ],
+  };
+}
+
+/** Costs are typed here by people; the Summary tab reads the totals. Same headings as 2026. */
+export function newExpensesTab(id: number, title: string, year: number): SheetRequest[] {
+  const [end, side] = [41, 31]; // rows (from 0) of the totals
+  const cells: object[][] = Array.from({ length: end + 3 }, () => Array.from({ length: 13 }, () => ({})));
+  const write = (row: number, col: number, words: string[]) => words.forEach((w, i) => { if (w) cells[row][col + i] = value(w); });
+  write(0, 0, ["Expense", "Amount", "Status", "", "Guest", "Date", "Time", "Amount", "Status", "", "Teacher", "Amount", "Status"]);
+  write(end, 0, ["TOTAL EXPENSES:"]); cells[end][1] = formula(`=SUM(B2:B${end})`);
+  write(end + 2, 0, [`${year} LEFTOVER:`]);
+  write(14, 4, ["TOTAL GUESTS COST:"]); cells[14][7] = formula("=SUM(H2:H14)");
+  write(16, 4, ["Staff Referrals"]); write(17, 4, ["Person", "Amount", "", "Status"]);
+  write(side, 4, ["TOTAL LOSS:"]); cells[side][5] = formula(`=SUM(F19:F${side})`);
+  write(side, 10, ["TOTAL WAGES:"]); cells[side][11] = formula(`=SUM(L2:L${side})`);
+  const paid = ["Paid", "Reimbursed", "Not Paid"];
+  return [
+    addTab(id, title, 200, 13, 1), fill(id, cells),
+    bold(id, 0, 1, 0, 13), bold(id, end, end + 3, 0, 1), bold(id, 14, 15, 4, 5), bold(id, 16, 18, 4, 8), bold(id, side, side + 1, 4, 13),
+    dropdown(id, 1, end, 2, paid), dropdown(id, 1, 14, 8, paid), dropdown(id, 18, side, 7, paid), dropdown(id, 1, side, 12, paid),
+    dollars(id, 1, 1, end + 3), dollars(id, 7, 1, 15), dollars(id, 5, 18, side + 1), dollars(id, 11, 1, side + 1),
+    ...widths(id, [280, 100, 110, 30, 170, 90, 70, 90, 110, 30, 150, 90, 110]),
+  ];
+}
+
+/** The whole Summary tab belongs to the website, so it's written fresh each time something in it changes. */
+export function summaryRows(year: number, weeks: { label: string; title: string; view: WeekTab }[], expenses: string, owedCents: number): object[][] {
+  const q = (title: string) => `'${title.replace(/'/g, "''")}'`;
+  const range = (w: (typeof weeks)[number], col: number) => `${q(w.title)}!${letter(col)}${w.view.head + 2}:${letter(col)}`;
+  const stack = (get: (v: WeekTab) => number) => `{${weeks.map((w) => range(w, get(w.view))).join(";")}}`;
+  const cost = (label: string, from: string, to: string, index: number) => `=IFERROR(VLOOKUP("${label}*",${q(expenses)}!${from}:${to},${index},FALSE),0)`;
+  const line = (label: string, f?: string) => [value(label), ...(f ? [formula(f)] : [])];
+  const first = 5;
+  const last = first + weeks.length - 1;
+  const at = last + 2; // the first money row
+  const names = stack((v) => v.col.student), states = stack((v) => v.col.status);
+  return [
+    line(`${year} SUMMARY`),
+    line(`The website fills in this whole tab, so don't type here. Costs go on the "${expenses}" tab.`),
+    [],
+    ["WEEK", "REGISTRATIONS", "FULLY PAID", "REVENUE"].map(value),
+    ...weeks.map((w) => [
+      value(w.label),
+      formula(`=COUNTIFS(${range(w, w.view.col.student)},"<>",${range(w, w.view.col.status)},"<>CANCELLED")`),
+      formula(`=COUNTIFS(${range(w, w.view.col.student)},"<>",${range(w, w.view.col.status)},"FULL PAID")`),
+      formula(`=SUMIFS(${range(w, w.view.col.net)},${range(w, w.view.col.student)},"<>")`),
+    ]),
+    [],
+    line("CURRENT TOTAL REVENUE:", `=SUM(D${first}:D${last})`),
+    [value("STILL OWED BY FAMILIES:"), value(owedCents / 100)],
+    line("ESTIMATED TOTAL REVENUE:", `=B${at}+B${at + 1}`),
+    [],
+    line("EXPENSES:", cost("TOTAL EXPENSES", "A", "B", 2)),
+    line("GUESTS:", cost("TOTAL GUESTS COST", "E", "H", 4)),
+    line("WAGES:", cost("TOTAL WAGES", "K", "L", 2)),
+    line("STAFF REFERRALS:", cost("TOTAL LOSS", "E", "F", 2)),
+    line("TOTAL COSTS:", `=SUM(B${at + 4}:B${at + 7})`),
+    line(`${year} LEFTOVER:`, cost(`${year} LEFTOVER`, "A", "B", 2)),
+    [],
+    line("PROJECTED NET PROFIT:", `=B${at + 2}-B${at + 8}`),
+    line("PROJECTED CO-PREZ TAKEAWAY:", `=(B${at + 11}-B${at + 9})/3`),
+    line("CURRENT CO-PREZ TAKEAWAY:", `=(B${at}-B${at + 8}-B${at + 9})/3`),
+    [],
+    line("TOTAL SIGNUPS:", `=IFERROR(COUNTUNIQUE(FILTER(${names},${names}<>"",${states}<>"CANCELLED")),0)`),
+    line("TOTAL REGISTRATIONS:", `=SUM(B${first}:B${last})`),
+  ];
+}
+export const newSummaryTab = (id: number, title: string): SheetRequest[] => [addTab(id, title, 100, 4), ...widths(id, [270, 140, 120, 120])];
+export function writeSummary(id: number, rows: object[][]): SheetRequest[] {
+  const weeks = rows.findIndex((r, i) => i > 3 && !r.length); // the blank line after the weeks
+  return [
+    { updateCells: { range: { sheetId: id }, fields: "userEnteredValue,userEnteredFormat" } },
+    fill(id, rows),
+    bold(id, 0, 1, 0, 4), bold(id, 3, 4, 0, 4), bold(id, 4, rows.length, 0, 1),
+    dollars(id, 3, 4, weeks), dollars(id, 1, weeks, rows.length - 3),
+  ];
+}
+
+/** A new form's sheet has no PAYMENT column. It goes second, where it was in 2026. */
+export function addPaymentColumn(tab: Tab): SheetRequest[] {
+  const col = trackerColumns(tab.rows[0] ?? []);
+  if (col.payment >= 0 || col.student < 0 || (col.email < 0 && col.parentEmail < 0)) return [];
+  return [
+    { insertDimension: { range: { sheetId: tab.id, dimension: "COLUMNS", startIndex: 1, endIndex: 2 }, inheritFromBefore: false } },
+    put(tab.id, 0, 1, value("PAYMENT")),
+    dropdown(tab.id, 1, 1000, 1, ["FULL PAID", "DEPOSIT PAID", "NOT PAID", "CANCELLED"]),
+  ];
+}
+
+// --- Filling the tabs in -------------------------------------------------
+
+export type PlannedWeek = { week: CampWeekSetting; view: WeekTab; /** Camp hasn't finished, so new sign-ups are added. */ add: boolean };
+export type Plan = { requests: SheetRequest[]; /** In plain words, for the log and for checking. */ changes: string[]; /** Things a person should look at. */ notes: string[]; owedCents: number };
+
+/** `ours`: 2027 on, where the website keeps the week tabs. In 2026 people did, so it only fills gaps. */
+export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Tab, ours: boolean): Plan {
+  const requests: SheetRequest[] = [];
+  const changes: string[] = [];
+  const notes: string[] = [];
+  let owedCents = 0;
+  const toAdd = new Map<string, { s: Signup; w: SignupWeek }[]>();
+  const paymentCol = trackerColumns(tracker.rows[0] ?? []).payment;
+  const byId = new Map(weeks.map((w) => [w.week.id, w]));
+  const rowSays = (r: WeekRow | undefined): Level => (r ? classifyPayment(r.status) : "none");
+
+  // Who each row on the week tabs is.
+  const rowsOf = new Map<Signup, Map<string, WeekRow>>(signups.map((s) => [s, new Map()]));
+  for (const w of weeks) {
+    for (const row of w.view.people) {
+      const free = (s: Signup) => !rowsOf.get(s)!.has(w.week.id) && samePerson(s, row);
+      const s = signups.find((s) => free(s) && normalizeChildName(s.name) === normalizeChildName(row.name)) ?? signups.find(free);
+      if (s) rowsOf.get(s)!.set(w.week.id, row);
+    }
+  }
+
+  for (const s of signups) {
+    const rows = rowsOf.get(s)!;
+    // On another week's tab than the one they signed up for: somebody moved them.
+    const moved = Array.from(rows.keys()).filter((id) => !s.weeks.some((w) => w.weekId === id));
+    const outcome = new Map<string, { level: Level; cancelled: boolean }>();
+
+    for (const w of s.weeks) {
+      const here = byId.get(w.weekId);
+      if (!here) continue;
+      const tabWeek = rows.has(w.weekId) ? w.weekId : w.cancelled ? undefined : moved.shift();
+      if (ours && tabWeek && tabWeek !== w.weekId) notes.push(`${s.name} signed up for ${here.view.tab.title} but is on the ${byId.get(tabWeek)!.view.tab.title} tab, so the website treats them as moved. If they're in both weeks, add them to ${here.view.tab.title} too.`);
+      const row = tabWeek ? rows.get(tabWeek) : undefined;
+      const { view } = tabWeek ? byId.get(tabWeek)! : here;
+      const { col, tab } = view;
+      const set = (r: WeekRow, c: number, v: Cell, what: string) => {
+        if (c < 0) return;
+        requests.push(put(tab.id, r.at, c, value(v)));
+        changes.push(`${tab.title}: ${s.name}, ${what} → ${v}`);
+      };
+
+      const onlyCard = row?.method.toLowerCase() === "stripe";
+      const gaveBack = ours && w.card?.refunded === true && (!row || onlyCard);
+      const cancelled = w.cancelled || gaveBack || row?.status === "CANCELLED";
+      const level = higher(w.paid, rowSays(row));
+      outcome.set(w.weekId, { level, cancelled });
+      const settled = cancelled || level === "full" || row?.status === "FINANCIAL AID";
+      if (!settled) owedCents += level === "deposit" ? w.dueCents || Math.max(0, w.priceCents - 15_000) : w.priceCents;
+
+      if (!row) {
+        if (here.add && !cancelled) toAdd.set(w.weekId, [...(toAdd.get(w.weekId) ?? []), { s, w }]);
+        continue;
+      }
+
+      if (ours && cancelled && row.status !== "CANCELLED") set(row, col.status, "CANCELLED", "status");
+      const canRaise = level === "full" ? ["", "NOT PAID", "DEPOSIT PAID", "INVOICE SENT", "OVERDUE"] : ["", "NOT PAID"];
+      const waiting = w.card !== null && w.card.net === null; // Stripe hasn't worked out its fee yet; next time
+      const raise = !cancelled && !waiting && RANK[level] > RANK[rowSays(row)] && canRaise.includes(row.status);
+      if (raise) set(row, col.status, level === "full" ? "FULL PAID" : "DEPOSIT PAID", "status");
+      else if (ours && !row.status && !cancelled && level === "none") set(row, col.status, "NOT PAID", "status");
+
+      const card = w.card;
+      if (card && card.net !== null) {
+        const net = Number(row.net);
+        const same = row.net !== "" && Math.abs(net - card.net) < 0.005;
+        if (!row.method && (raise || ours)) {
+          set(row, col.method, "Stripe", "method");
+          if (!row.net) set(row, col.net, card.net, "net");
+        } else if (onlyCard && !same) {
+          // Somebody marked it full after a card deposit: the rest came another way, so the amount is theirs.
+          const theirs = RANK[rowSays(row)] > RANK[card.level] && !card.refunded;
+          if (!row.net || (!theirs && (ours || raise))) set(row, col.net, card.net, "net");
+        } else if (raise && row.method && !/stripe/i.test(row.method) && Number.isFinite(net)) {
+          // A Zelle or check deposit, then the rest by card.
+          set(row, col.method, `${row.method}, Stripe`, "method");
+          set(row, col.net, Math.round((net + card.net) * 100) / 100, "net");
+        }
+      }
+      // Paid before their form arrived, or added by hand: fill in what's still blank.
+      if (ours) for (const [c, v, what] of [[col.parent, s.parentName, "parent"], [col.email, s.parentEmail, "parent email"], [col.studentEmail, s.studentEmail, "student email"], [col.code, s.code, "code"], [col.notes, s.notes, "notes"]] as const) {
+        if (c >= 0 && v && !text(tab.rows[row.at][c])) set(row, c, v, what);
+      }
+      for (const [done, cell, c, what] of [[s.health, row.health, col.health, "health form"], [s.questionnaire, row.questionnaire, col.questionnaire, "questionnaire"]] as const) {
+        if (done && cell.toLowerCase() !== "completed") set(row, c, "Completed", what);
+        else if (done === false && !cell && ours && !cancelled) set(row, c, "Not Completed", what);
+      }
+    }
+
+    // The sign-up tab has one payment status for all of a row's weeks: the furthest behind.
+    for (const r of s.rows) {
+      if (paymentCol < 0 || !r.weekIds.length || r.payment.includes("CANCEL")) continue;
+      const found = r.weekIds.map((id) => outcome.get(id));
+      if (found.some((o) => !o)) continue;
+      const going = found.filter((o) => !o!.cancelled).map((o) => o!.level);
+      const say = !going.length ? (ours ? "CANCELLED" : "") : { full: "FULL PAID", deposit: "DEPOSIT PAID", none: ours ? "NOT PAID" : "" }[going.reduce((a, b) => (RANK[a] <= RANK[b] ? a : b))];
+      const better = say === "CANCELLED" || (say === "NOT PAID" ? !r.payment : say !== "" && RANK[classifyPayment(say)] > RANK[classifyPayment(r.payment)]);
+      if (!better) continue;
+      requests.push(put(tracker.id, r.at, paymentCol, value(say)));
+      changes.push(`${tracker.title}: ${s.name}, payment → ${say}`);
+    }
+  }
+
+  // New rows last: they move the rows below them.
+  for (const [weekId, list] of Array.from(toAdd)) {
+    const { view } = byId.get(weekId)!;
+    const { col, tab, head, people } = view;
+    const from = (people.length ? people[people.length - 1].at : head) + 1;
+    const total = view.total < 0 ? Infinity : view.total;
+    const extra = Math.max(0, list.length + 1 - (total - from));
+    // Below the first free row when there is one, so sums that start there still do.
+    const at = Math.min(from + 1, total);
+    if (extra) requests.push({ insertDimension: { range: { sheetId: tab.id, dimension: "ROWS", startIndex: at, endIndex: at + extra }, inheritFromBefore: true } });
+    const width = Math.max(...Object.values(col)) + 1;
+    const across = { startColumnIndex: 0, endColumnIndex: width };
+    if (people.length || extra) {
+      const like = people.length ? people[0].at : from;
+      requests.push({ copyPaste: {
+        source: { sheetId: tab.id, startRowIndex: like, endRowIndex: like + 1, ...across }, destination: { sheetId: tab.id, startRowIndex: from, endRowIndex: from + list.length, ...across },
+        pasteType: "PASTE_DATA_VALIDATION",
+      } });
+    }
+    const lastNumber = Math.max(people.length, ...people.map((p) => Number(tab.rows[p.at][0]) || 0));
+    requests.push({ updateCells: {
+      start: { sheetId: tab.id, rowIndex: from, columnIndex: 0 }, fields: "userEnteredValue",
+      rows: list.map(({ s, w }, i) => {
+        const cells: object[] = Array.from({ length: width }, () => ({}));
+        const write = (c: number, v: Cell | null) => { if (c >= 0 && v !== null && v !== "") cells[c] = value(v); };
+        const form = (done: boolean | null) => (done === null ? null : done ? "Completed" : "Not Completed");
+        write(col.number, lastNumber + i + 1);
+        write(col.parent, s.parentName); write(col.email, s.parentEmail); write(col.student, s.name); write(col.studentEmail, s.studentEmail);
+        write(col.status, { full: "FULL PAID", deposit: "DEPOSIT PAID", none: "NOT PAID" }[w.paid]);
+        if (w.card && !w.card.refunded) { write(col.method, "Stripe"); write(col.net, w.card.net); }
+        write(col.code, s.code); write(col.health, form(s.health)); write(col.questionnaire, form(s.questionnaire)); write(col.notes, s.notes);
+        return { values: cells };
+      }),
+    } });
+    if (view.total >= 0 && col.net >= 0) requests.push(put(tab.id, view.total + extra, col.net, formula(`=SUM(${letter(col.net)}${head + 2}:${letter(col.net)}${view.total + extra})`)));
+    list.forEach(({ s, w }) => changes.push(`${tab.title}: added ${s.name} (${w.paid})`));
+  }
+  return { requests, changes, notes, owedCents };
+}
+
+export const isOnSheet = (week: CampWeekSetting) => isShown(week.location) && week.status !== "hidden";

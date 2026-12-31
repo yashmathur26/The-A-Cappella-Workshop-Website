@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Panel } from '@/components/ui/panel';
 import { PageBanner } from '@/components/PageBanner';
-import bannerImg from '@gallery/home/hero.jpg';
+import bannerImg from '@gallery/home/register.jpg';
 import { InteractiveCard } from '@/components/ui/interactive-card';
 import { AddToCartButton } from '@/components/ui/add-to-cart-button';
 import { AnimatedCheck } from '@/components/ui/animated-check';
@@ -767,7 +767,7 @@ export default function Register() {
       <PageBanner
         eyebrow={`${SEASON} · Lexington`}
         image={bannerImg}
-        imageClassName="object-[50%_60%]"
+        imageClassName="object-[50%_34%]"
         title={`Register for ${SEASON}`}
       />
       <div className="wrap pb-20 pt-10 lg:pt-16 flex flex-col items-center lg:items-stretch">

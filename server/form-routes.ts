@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import { z } from "zod";
 import { findField, type FormView } from "@shared/google-form";
 import { sameOrigin } from "./auth";
+import { expensesSoon } from "./expenses";
 import { isAccountPreview } from "./preview-accounts";
 import { limitPerVisitor } from "./rate-limit";
 import { recordProblem } from "./site-problems";
@@ -51,6 +52,7 @@ export function registerFormRoutes(app: Express) {
     try {
       await submitAnswers(url, answers.data, (view) =>
         answers.data[findField(view, "parentEmail")?.id ?? ""]?.values[0]?.trim() ?? "");
+      expensesSoon();
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof AnswerError) return res.status(400).json({ message: err.message, field: err.field });

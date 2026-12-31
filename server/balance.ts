@@ -3,6 +3,7 @@ import { parse } from "csv-parse/sync";
 import { DEPOSIT_DOLLARS } from "@shared/promo";
 import { DEFAULT_CAMPS, findWeek, settings, weekLabel } from "@shared/site-settings";
 import { allFormLinks } from "./site-settings";
+import { listTabs, readTabs, sheetsAccount, spreadsheetId } from "./google-sheets";
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { testAmounts, testSessions } from "./test-checkout";
 import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels";
@@ -62,7 +63,7 @@ const SHEET_DATE_TO_WEEK: Record<string, string> = {
 };
 
 /** `years` are the summers this sheet is for; dates on it have no year. */
-function dateTokenToWeekId(token: string, years: number[]): string | null {
+export function dateTokenToWeekId(token: string, years: number[]): string | null {
   const norm = token
     .toLowerCase()
     .replace(/[–—]/g, "-") // en/em dash → hyphen
@@ -189,7 +190,7 @@ export function namesLikelySame(a: string, b: string): boolean {
   return isSingleTransposition(a, b);
 }
 
-function safeParseArray(json: unknown): any[] {
+export function safeParseArray(json: unknown): any[] {
   if (typeof json !== "string" || !json.trim()) return [];
   try {
     const parsed = JSON.parse(json);
@@ -274,7 +275,7 @@ async function refundAdjustedLineAmounts(
   return nonFeeAmounts.map((a) => Math.round(a * keep));
 }
 
-function sessionEmail(s: Stripe.Checkout.Session): string {
+export function sessionEmail(s: Stripe.Checkout.Session): string {
   return (
     s.customer_details?.email ||
     (s.metadata?.parentEmail ?? "") ||
@@ -285,12 +286,18 @@ function sessionEmail(s: Stripe.Checkout.Session): string {
 }
 
 // --- Tracker sheet ---
-type SheetRow = {
+export type SheetRow = {
+  /** Where it is in the rows it was read from, counting from 0. */
+  at: number;
   emails: string[];
   weekIds: string[];
   payment: string; // normalized upper-case, e.g. "DEPOSIT PAID"
   studentName: string;
   parentName: string;
+  parentEmail: string;
+  studentEmail: string;
+  code: string;
+  notes: string;
   timestamp: string;
 };
 
@@ -312,83 +319,97 @@ async function getSheetRows(): Promise<{ rows: SheetRow[]; loaded: boolean }> {
 
 /** For the admin page: what's wrong with a tracker sheet link, or null. */
 export async function trackerProblem(link: string): Promise<string | null> {
-  return (await readSheet(sheetUrls(link).csv, [])).loaded ? null
-    : 'The website can\'t read this sheet. Share it with "Anyone with the link", and copy the address of the tab with the sign-ups. It needs a "Student Name", "Email Address" and "Payment" column.';
+  const { csv } = sheetUrls(link);
+  if ((await readSheet(csv, [])).loaded) return null;
+  const account = sheetsAccount();
+  if (!account) return 'The website can\'t read this sheet. Share it with "Anyone with the link", and copy the address of the tab with the sign-ups. It needs a "Student Name", "Email Address" and "Payment" column.';
+  // A new form's sheet has no PAYMENT column yet; the website adds that itself.
+  const cols = trackerColumns((await readPrivately(csv).catch(() => null))?.[0] ?? []);
+  if (cols.student >= 0 && (cols.email >= 0 || cols.parentEmail >= 0)) return null;
+  return `The website can't read this sheet. Press Share on the sheet, add ${account} as an Editor, and copy the address of the tab with the sign-ups. It needs a "Student Name" and "Email Address" column.`;
+}
+
+/** Which column is which on a sign-up sheet, by their headings. -1 when there isn't one. */
+export function trackerColumns(headings: unknown[]) {
+  const header = headings.map((h) => String(h).toLowerCase().trim());
+  const exact = header.indexOf("payment");
+  return {
+    payment: exact >= 0 ? exact : header.findIndex((h) => h.startsWith("payment") && !h.includes("plan")),
+    dates: header.findIndex((h) => h.includes("date(s)") || (h.includes("date") && h.includes("register"))),
+    email: header.indexOf("email address"),
+    parentEmail: header.findIndex((h) => h.includes("guardian email") || (h.includes("parent") && h.includes("email"))),
+    student: header.findIndex((h) => h.includes("student name")),
+    studentEmail: header.findIndex((h) => h.includes("student email")),
+    parentName: header.findIndex((h) => h.includes("guardian name") || h.includes("parent name")),
+    code: header.indexOf("referral code"),
+    notes: header.findIndex((h) => h.includes("anything else")),
+    timestamp: header.findIndex((h) => h.includes("timestamp")),
+  };
+}
+
+/** The sign-ups on a sheet, or null when it isn't a sign-up sheet. */
+export function parseTracker(rows: unknown[][], years: number[]): SheetRow[] | null {
+  const col = trackerColumns(rows[0] ?? []);
+  if (col.payment < 0 || col.student < 0 || (col.email < 0 && col.parentEmail < 0)) return null;
+  const parsed: SheetRow[] = [];
+  rows.forEach((r, at) => {
+    const cell = (c: number) => (c >= 0 ? String(r[c] ?? "").trim() : "");
+    if (at === 0 || !r.some((c) => String(c ?? "").trim())) return;
+    const weekIds = cell(col.dates).split(",").map((t) => dateTokenToWeekId(t, years)).filter((w): w is string => !!w);
+    parsed.push({
+      at,
+      emails: Array.from(new Set([cell(col.email), cell(col.parentEmail)].map((e) => e.toLowerCase()).filter(Boolean))),
+      weekIds: Array.from(new Set(weekIds)),
+      payment: cell(col.payment).toUpperCase(),
+      studentName: cell(col.student),
+      parentName: cell(col.parentName),
+      parentEmail: cell(col.parentEmail).toLowerCase(),
+      studentEmail: cell(col.studentEmail),
+      code: cell(col.code),
+      notes: cell(col.notes),
+      timestamp: cell(col.timestamp),
+    });
+  });
+  return parsed;
+}
+
+/** Through the website's own Google account, so the sheet doesn't have to be public. */
+async function readPrivately(csv: string): Promise<unknown[][] | null> {
+  const id = spreadsheetId(csv);
+  if (!sheetsAccount() || !id) return null;
+  const gid = Number(csv.match(/[?&]gid=(\d+)/)?.[1] ?? 0);
+  const tab = (await listTabs(id)).find((t) => t.id === gid);
+  return tab ? (await readTabs(id, [tab], true))[0].rows : null;
 }
 
 async function readSheet(csv: string, years: number[]): Promise<{ rows: SheetRow[]; loaded: boolean }> {
+  const old = () => ({ rows: lastGood.get(csv) ?? [], loaded: false });
   try {
-    // Cache-buster: Google's published CSV is CDN-cached (~5 min); a fresh query
-    // string forces the newest copy so newly-added rows appear right away.
-    const bustedUrl =
-      csv +
-      "&_cb=" +
-      Date.now();
-    const resp = await fetch(bustedUrl, {
-      redirect: "follow",
-      headers: { "cache-control": "no-cache" },
+    // Not shared with the website's account yet: the public link may still work.
+    let rows = await readPrivately(csv).catch((err) => {
+      console.warn(`[balance] tracker sheet not read privately: ${err instanceof Error ? err.message : err}`);
+      return null;
     });
-    if (!resp.ok) {
-      console.warn(`[balance] tracker sheet fetch failed: ${resp.status}`);
-      return { rows: lastGood.get(csv) ?? [], loaded: false };
+    if (!rows) {
+      // Cache-buster: Google's published CSV is CDN-cached (~5 min); a fresh query
+      // string forces the newest copy so newly-added rows appear right away.
+      const resp = await fetch(`${csv}&_cb=${Date.now()}`, { redirect: "follow", headers: { "cache-control": "no-cache" } });
+      if (!resp.ok) {
+        console.warn(`[balance] tracker sheet fetch failed: ${resp.status}`);
+        return old();
+      }
+      let text = await resp.text();
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // strip BOM
+      rows = parse(text, { skip_empty_lines: true, relax_column_count: true, trim: true }) as string[][];
     }
-    let text = await resp.text();
-    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // strip BOM
-    const rows = parse(text, {
-      skip_empty_lines: true,
-      relax_column_count: true,
-      trim: true,
-    }) as string[][];
-    if (!rows.length) return { rows: [], loaded: false };
-
-    const header = rows[0].map((h) => String(h).toLowerCase().trim());
-    const col = {
-      payment:
-        header.indexOf("payment") >= 0
-          ? header.indexOf("payment")
-          : header.findIndex((h) => h.startsWith("payment") && !h.includes("plan")),
-      dates: header.findIndex(
-        (h) => h.includes("date(s)") || (h.includes("date") && h.includes("register")),
-      ),
-      email: header.indexOf("email address"),
-      parentEmail: header.findIndex(
-        (h) => h.includes("guardian email") || (h.includes("parent") && h.includes("email")),
-      ),
-      student: header.findIndex((h) => h.includes("student name")),
-      parentName: header.findIndex((h) => h.includes("guardian name") || h.includes("parent name")),
-      timestamp: header.findIndex((h) => h.includes("timestamp")),
-    };
-
     // Google answers with a sign-in page, not an error, when a sheet is private.
-    if (col.payment < 0 || col.student < 0 || (col.email < 0 && col.parentEmail < 0)) return { rows: lastGood.get(csv) ?? [], loaded: false };
-
-    const parsed: SheetRow[] = [];
-    for (let i = 1; i < rows.length; i++) {
-      const r = rows[i];
-      const emails = [col.email, col.parentEmail]
-        .filter((c) => c >= 0)
-        .map((c) => (r[c] ?? "").trim().toLowerCase())
-        .filter(Boolean);
-      const weekIds = col.dates >= 0
-        ? (r[col.dates] ?? "")
-            .split(",")
-            .map((t) => dateTokenToWeekId(t, years))
-            .filter((w): w is string => !!w)
-        : [];
-      parsed.push({
-        emails: Array.from(new Set(emails)),
-        weekIds: Array.from(new Set(weekIds)),
-        payment: col.payment >= 0 ? (r[col.payment] ?? "").trim().toUpperCase() : "",
-        studentName: col.student >= 0 ? (r[col.student] ?? "").trim() : "",
-        parentName: col.parentName >= 0 ? (r[col.parentName] ?? "").trim() : "",
-        timestamp: col.timestamp >= 0 ? (r[col.timestamp] ?? "").trim() : "",
-      });
-    }
+    const parsed = parseTracker(rows, years);
+    if (!parsed) return old();
     lastGood.set(csv, parsed);
     return { rows: parsed, loaded: true };
   } catch (err) {
     console.error("[balance] failed to load tracker sheet:", err);
-    return { rows: lastGood.get(csv) ?? [], loaded: false };
+    return old();
   }
 }
 
@@ -440,6 +461,7 @@ export async function computeOutstandingForEmail(
   const weekByKey = new Map<string, string>(); // regKey → weekId
   const priceByKey = new Map<string, number>(); // regKey → the week's price when they signed up
   const stripeKeys = new Set<string>(); // regKeys backed by a real Stripe payment
+  const signedUpByCard = new Set<string>(); // regKeys whose deposit or full payment was made on Stripe, even if refunded
   let studentName = "";
   let signedUp: number | null = null;
   let sawStripe = false;
@@ -473,6 +495,10 @@ export async function computeOutstandingForEmail(
     const testOrder = testAmounts(s.id);
     const grossAmounts = testOrder ?? (await getNonFeeLineAmounts(stripe, s.id));
     const amounts = testOrder ?? (await refundAdjustedLineAmounts(stripe, s, grossAmounts));
+
+    if (md.paymentType !== "balance") {
+      for (const it of safeParseArray(md.items_json)) if (it?.week_id) signedUpByCard.add(regKey(it.student_name || md.childName, it.week_id));
+    }
 
     // Fully refunded (e.g. an accidental duplicate deposit you refunded): treat
     // the session as if it never happened so it can't inflate the amount paid or
@@ -554,6 +580,15 @@ export async function computeOutstandingForEmail(
     if (!Number.isNaN(ts)) noteSignup(ts);
 
     const status = classifyPayment(row.payment);
+    // Only the balance was paid by card, so the deposit came by Zelle or check.
+    if (status !== "none") {
+      for (const wk of row.weekIds) {
+        const key = resolveSheetKey(row.studentName, wk);
+        if (!stripeKeys.has(key) || signedUpByCard.has(key)) continue;
+        addPaid(key, DEPOSIT_CENTS);
+        signedUpByCard.add(key); // once, however many rows they have
+      }
+    }
     if (status === "full") {
       for (const wk of row.weekIds) {
         const key = resolveSheetKey(row.studentName, wk);

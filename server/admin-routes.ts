@@ -5,7 +5,7 @@ import {
   EDITABLE_PAGES, EMAIL_PATTERN, EVERY_PAGE, OWNER_EMAIL, safeLink,
   type AdminLinks, type AdminPerson, type AdminStudents,
 } from "@shared/admin";
-import { locationsWithoutForm, weekLabel, type CampsSetting, type FormsSetting, type GallerySetting, type StaffSetting } from "@shared/site-settings";
+import { campYear, locationsWithoutForm, weekLabel, type CampsSetting, type FormsSetting, type GallerySetting, type StaffSetting } from "@shared/site-settings";
 import { healthFacts } from "@shared/parent-forms";
 import { getParent, isAdmin, requireParent, sameOrigin, type Parent } from "./auth";
 import { lastReminders, reminderStatus } from "./reminders";
@@ -15,6 +15,7 @@ import { codeUses } from "./promo-codes";
 import { limitPerVisitor } from "./rate-limit";
 import { formProblem } from "./google-forms";
 import { trackerProblem } from "./balance";
+import { expensesSoon, expensesStatus, updateExpenses } from "./expenses";
 import { allFormLinks, freshSettings, isSettingKey, publicSettings, saveSetting, SETTING_SCHEMAS, SettingsConflict, settingsForAdmin } from "./site-settings";
 import { listProblems, markProblem, recordProblem } from "./site-problems";
 import { dbAsParent, dbAsServer } from "./supabase";
@@ -139,6 +140,11 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
     res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="students${yearOf(req) ? `-${yearOf(req)}` : ""}.csv"`).send(csv);
   }));
   api.get("/reminders", route("load reminder emails", async (_req, res) => res.json(await reminderStatus(stripe))));
+  api.get("/expenses", (req, res) => { res.json(expensesStatus(yearOf(req) ?? campYear())); });
+  api.post("/expenses", route("update the expenses sheet", async (req, res) => {
+    await updateExpenses();
+    res.json(expensesStatus(yearOf(req) ?? campYear()));
+  }));
   api.get("/links", (_req, res) => { res.json(source.links()); });
 
   api.get("/settings", route("load the settings", async (_req, res) => {
@@ -201,6 +207,7 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
       if (!(err instanceof SettingsConflict)) throw err;
       return res.status(409).json({ message: "Someone else just changed this. Reload the page to see their version, then make your change again." });
     }
+    if (key === "camps" || key === "forms") expensesSoon();
     res.json({ all: settingsForAdmin(), public: publicSettings() });
   }));
   api.post("/check-form", route("check that form", async (req, res) => {

@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { freshSettings } from "./site-settings";
 import { healthOf, type HealthAnswers } from "@shared/parent-forms";
 import { healthUrl, sendHealthToGoogle } from "./google-forms";
+import { startExpenses, updateExpenses } from "./expenses";
 import { sendReminders, siteAddress } from "./reminders";
 import { recordProblem } from "./site-problems";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
@@ -56,6 +57,7 @@ const isEvening = (now: Date) => {
 /** On the live site only. FORM_REMINDERS=off stops the reminder emails. */
 export function startFormJobs(stripe: Stripe | null) {
   if (process.env.NODE_ENV !== "production" || !hasSupabaseKeys()) return;
+  startExpenses(stripe);
   if (!siteAddress() || !stripe) console.error("[reminders] off: APP_BASE_URL and STRIPE_SECRET_KEY are required");
 
   let running = false;
@@ -64,6 +66,7 @@ export function startFormJobs(stripe: Stripe | null) {
     running = true;
     try {
       await freshSettings();
+      await updateExpenses(); // first, so a problem with Google Forms can't hold it up
       await retryDeliveries();
       if (stripe && isEvening(new Date())) await sendReminders(stripe);
     } catch (err) {

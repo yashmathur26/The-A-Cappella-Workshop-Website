@@ -34,6 +34,9 @@ export type AdminStudents = { students: AdminStudent[]; sheetLoaded: boolean; ch
 /** `waiting`: parents due a reminder now. `room`: how many can go out tonight. */
 export type AdminReminders = { waiting: number; room: number | null; problem: string | null };
 
+/** The expenses sheet. `account`: the address it's shared with. `on` is false away from the live site, or with no key. */
+export type AdminExpenses = { on: boolean; account: string | null; hasSheet: boolean; at: string | null; problem: string | null; notes: string[] };
+
 export type AdminLink = { title: string; note: string; url: string };
 export type AdminLinks = { tools: AdminLink[] };
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DashboardData } from "@shared/parent-forms";
 import { requireParent, sameOrigin, type Parent } from "./auth";
+import { expensesSoon } from "./expenses";
 import { deliverForms } from "./form-jobs";
 import { AnswerError, FormChangedError, formNames, healthUrl, questionnaireUrl, readHealthAnswers, submitAnswers } from "./google-forms";
 import { answersSchema } from "./form-routes";
@@ -96,6 +97,7 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
         { onConflict: "camper_id,season" },
       );
       if (error) throw new Error(error.message);
+      expensesSoon();
       // Saved. If Google can't be reached, the hourly job tries again.
       await deliverForms(camper.id, camper.formsSeason, health, parent.email);
       res.json({ health });
@@ -134,6 +136,7 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
         console.error("[forms] questionnaire not sent:", err instanceof Error ? err.message : err);
         return res.status(502).json({ message: "We couldn't send your answers just now. They're still here, so please try again." });
       }
+      expensesSoon();
       res.json({ ok: true });
     } catch (err) {
       fail(res, "save questionnaire", err);
