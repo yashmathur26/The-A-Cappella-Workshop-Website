@@ -52,16 +52,16 @@ export default function Status() {
   }, [location]);
 
   return (
-    <div className="wrap min-h-[70vh] py-16 lg:py-24">
+    <div className="wrap min-h-[70vh] pb-16 pt-8 text-center lg:pt-10">
       {isSuccess ? (
-        <div className="max-w-3xl">
-          <div className="text-brand-third">
+        <div className="mx-auto max-w-3xl">
+          <div className="flex justify-center text-brand-third">
             <AnimatedCheck size={72} />
           </div>
-          <h1 className="display rise mt-6 text-4xl text-brand lg:text-6xl">Thank you for signing up!</h1>
+          <h1 className="display rise mt-5 text-4xl text-brand lg:text-6xl">Thank you for signing up!</h1>
           <p className="rise mt-5 text-xl">Your registration has been successfully completed and your payment has been processed.</p>
 
-          {asGuest && <GuestAccount accountPath={ACCOUNT} google={Boolean(session?.google)} preview={session?.preview} />}
+          {asGuest && <div className="text-left"><GuestAccount accountPath={ACCOUNT} google={Boolean(session?.google)} preview={session?.preview} /></div>}
 
           <div className="mt-10 grid gap-8 border-y border-line py-8 sm:grid-cols-2 sm:gap-12">
             <div>
@@ -82,7 +82,7 @@ export default function Status() {
             </div>
           </div>
 
-          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
             {another && <Link href={NEXT_CHILD} className="btn">Sign up child {count.done + 1} of {count.total}</Link>}
             {session?.user && !asGuest && <Link href={ACCOUNT} className={another ? 'btn btn-line' : 'btn'}>Go to my account</Link>}
             {WEEKS_ANNOUNCED && !another && <Link href={NEXT_CHILD} className="btn btn-line">Register another child</Link>}
@@ -91,7 +91,7 @@ export default function Status() {
           {!another && WEEKS_ANNOUNCED && <p className="mt-6">{ANY_TIME}</p>}
         </div>
       ) : (
-        <div className="max-w-2xl">
+        <div className="mx-auto max-w-2xl">
           <h1 className="display rise text-4xl text-brand lg:text-6xl">Payment Cancelled</h1>
           <p className="rise mt-5 text-xl">
             Your payment was cancelled. No charges have been made to your account.
