@@ -1,26 +1,36 @@
 import "./env";
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
 import express from "express";
 import { createServer, type Server } from "http";
 import Stripe from "stripe";
+import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import fs from "fs";
 import path from "path";
 import { parse } from "csv-parse/sync";
 import { storage } from "./storage";
 import { sendRegistrationConfirmationEmail, sendBalanceVerificationCode } from "./brevo";
-import { randomUUID } from "crypto";
+import { randomInt, randomUUID } from "crypto";
 import { insertRegistrationSchema, type Week, visits } from "@shared/schema";
-import { normalizeReferralName } from "@shared/referrals";
-import { lookupReferralCode } from "@shared/referral-codes";
-import {
-  validateReferralCode,
-  applyOrderDiscount,
-  getItemBasePriceDollars,
-} from "./referral-codes";
+import { DEPOSIT_DOLLARS, describeRule, priceCart } from "@shared/promo";
+import { findWeek, isRegistrationOpen, LOCATIONS, weekLabel, weeksFor } from "@shared/site-settings";
+import { isWeekClosed } from "@shared/camp-weeks";
+import { checkCode } from "./promo-codes";
+import { freshSettings, settingsLoaded } from "./site-settings";
 import { pool, db } from "./db";
 import { pickResponseRow, resolveSheetColumns } from "./sheet-csv";
 import { computeOutstandingForEmail } from "./balance";
+import { getParent, isAdmin, registerAuthRoutes, sameOrigin } from "./auth";
+import { registerFormRoutes } from "./form-routes";
+import { startFormJobs } from "./form-jobs";
+import { registerFindSignup } from "./find-signup";
+import { limitEmailsPerVisitor, limitPerVisitor } from "./rate-limit";
+import { registerParentRoutes } from "./parent-routes";
+import { liveAdmin, registerAdminRoutes, signedInEmail } from "./admin-routes";
+import { isAccountPreview, previewAdmin, previewEmail, registerPreviewAccounts } from "./preview-accounts";
+import { accountsStatus } from "./supabase";
+import { isFreeCheckout, saveTestOrder } from "./test-checkout";
+import { syncFromCheckout } from "./parent-sync";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY, {
@@ -106,14 +116,41 @@ function getSheetCsvUrlForLocation(location: string | undefined): string | undef
 // When webhook arrives with that email we attach the form data to that session.
 const sessionIdByEmail = new Map<string, string>();
 const pendingByEmail = new Map<string, FormSubmissionData>();
+const JUST_SENT_MS = 30 * 60_000;
 
 // Sessions that detected form submission (iframe) but haven't received contact data yet.
 // When the webhook arrives we match it to the most recent pending session.
 const sessionsAwaitingWebhook = new Map<string, number>(); // sessionId -> timestamp
 
+const adminOnly: RequestHandler = async (req, res, next) => {
+  try {
+    const parent = await getParent(req, res);
+    if (parent && !parent.needsSetup && (await isAdmin(parent))) return next();
+  } catch (err) {
+    console.error("[admin] could not check access:", err instanceof Error ? err.message : err);
+  }
+  res.status(403).json({ message: "Only camp admins can do this." });
+};
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Initialize database
   await initializeDatabase();
+
+  // Weeks, prices, codes and links come from the admin page.
+  await freshSettings();
+  app.use("/api", (_req, _res, next) => { void freshSettings().then(() => next(), next); });
+
+  if (isAccountPreview()) {
+    registerPreviewAccounts(app);
+    registerAdminRoutes(app, previewAdmin(), previewEmail, stripe);
+  } else {
+    registerAuthRoutes(app);
+    registerParentRoutes(app, stripe);
+    registerAdminRoutes(app, liveAdmin(stripe), signedInEmail, stripe);
+  }
+  registerFormRoutes(app);
+  registerFindSignup(app, stripe);
+  startFormJobs(stripe);
 
   // Get available weeks
   app.get("/api/weeks", async (req, res) => {
@@ -127,7 +164,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Register email for this session (so we can match form submission by email — no "Registration ID" field needed)
-  app.post("/api/register-form-email", express.json(), async (req, res) => {
+  app.post("/api/register-form-email", limitPerVisitor(30), express.json(), async (req, res) => {
     try {
       const { sessionId, email } = req.body;
       if (!sessionId || !email || typeof email !== "string") {
@@ -137,7 +174,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!normalized) return res.status(400).json({ message: "Email required" });
       sessionIdByEmail.set(normalized, sessionId);
       const pending = pendingByEmail.get(normalized);
-      if (pending) {
+      // Only straight after the form was sent. Later, knowing an email isn't proof it's theirs.
+      if (pending && Date.now() - pending.timestamp < JUST_SENT_MS) {
         formSubmissions.set(sessionId, pending);
         pendingByEmail.delete(normalized);
         console.log(`✅ Matched pending form submission for ${normalized} to session ${sessionId}`);
@@ -156,7 +194,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // in the CSV for several minutes. The Apps Script webhook (docs/google-form-webhook.gs)
   // is the recommended path because it fires instantly on submit and is cache-free; this
   // endpoint exists as a best-effort fallback when the webhook isn't set up.
-  app.post("/api/fetch-form-from-sheet", express.json(), async (req, res) => {
+  app.post("/api/fetch-form-from-sheet", limitPerVisitor(60), express.json(), async (req, res) => {
     try {
       const { sessionId, location, parentEmail: registeredEmailBody } = req.body as {
         sessionId?: string;
@@ -237,11 +275,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         registeredEmail,
         parentEmailCol,
         timestampCol,
-        // Allow rows up to 10 minutes old when matching the recent-submission case.
-        // Reason: Google's CSV cache (max-age=300) means even "just submitted" rows can
-        // appear with timestamps that look ~5 min stale by the time we read them. A
-        // tighter window causes false-negatives.
-        600,
+        // Google's CSV can be 5 minutes behind. Much older rows aren't this visitor's own.
+        JUST_SENT_MS / 1000,
       );
       if (!dataRow) {
         console.warn(
@@ -280,8 +315,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Diagnostic endpoint: fetch the configured CSV for a location and return parsed
   // metadata (URL, status, headers, last 3 rows). Use this when auto-fill seems
   // broken to verify the sheet/column mapping. Hit:
-  //   GET /api/sheet-diagnostic?location=lexington
-  app.get("/api/sheet-diagnostic", async (req, res) => {
+  //   GET /api/sheet-diagnostic?location=lexington (signed in as an admin: it shows families' details)
+  app.get("/api/sheet-diagnostic", adminOnly, async (req, res) => {
     try {
       const location = typeof req.query.location === "string" ? req.query.location : undefined;
       const sheetUrl = getSheetCsvUrlForLocation(location);
@@ -523,56 +558,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Record a code the browser rejected on its own (promo codes like EARLYBIRD
-  // are validated client-side and never reach the server otherwise, so a
-  // customer reporting "my code didn't work" would leave no trace at all).
-  // Fire-and-forget: always 204, never blocks the customer.
-  app.post("/api/log-code-attempt", express.json(), (req, res) => {
-    const code = String(req.body?.code ?? "").trim().slice(0, 64);
-    const reason = String(req.body?.reason ?? "rejected").slice(0, 64);
-    const email = String(req.body?.parentEmail ?? "").trim().toLowerCase().slice(0, 254);
-    if (code) {
-      console.log(`[promo] attempt code="${code}" -> ${reason}${email ? ` (${email})` : ""}`);
-    }
-    res.status(204).end();
-  });
-
-  // Validate parent/staff referral code (usage cap + discount)
-  app.post("/api/validate-referral-code", express.json(), async (req, res) => {
+  // Look up a promo, parent or staff code. The list itself is never sent out.
+  const codeLimit = limitPerVisitor(40);
+  app.post("/api/validate-referral-code", codeLimit, express.json(), async (req, res) => {
     try {
-      const { code } = req.body;
-      if (!code || !String(code).trim()) {
-        return res.status(400).json({ message: "Code is required" });
-      }
-
-      const result = await validateReferralCode(String(code));
-      // Leaves a trail for "my promo code didn't work" reports — nothing else
-      // records code attempts, and a rejected code never reaches Stripe or the DB.
-      console.log(
-        `[promo] attempt code="${String(code).trim()}" -> ${
-          result.valid ? `valid ($${result.discountDollars} off, ${result.usesRemaining} left)` : result.reason
-        }`,
-      );
-      if (!result.valid) {
-        const definition = lookupReferralCode(String(code));
-        const messages: Record<string, string> = {
-          not_found: "Invalid promo/referral code",
-          exhausted: definition
-            ? `This referral code has already been used ${definition.maxUses} times.`
-            : "This referral code has reached its usage limit.",
-          no_database: "Referral codes are unavailable right now. Please try again later.",
-        };
-        return res.json({
-          valid: false,
-          reason: result.reason,
-          message: messages[result.reason] ?? "Invalid code",
-        });
-      }
-
-      res.json(result);
+      const typed = String(req.body?.code ?? "").trim().slice(0, 40);
+      if (!typed) return res.status(400).json({ message: "Code is required" });
+      const result = await checkCode(stripe, typed);
+      // Leaves a trail for "my promo code didn't work" reports.
+      console.log(`[promo] attempt code="${typed}" -> ${result.valid ? `valid (${describeRule(result.code)})` : result.message}`);
+      if (!result.valid) return res.json(result);
+      const { code, off, amount, on, weeks } = result.code;
+      res.json({ valid: true, code: { code, off, amount, on, weeks }, usesLeft: result.usesLeft });
     } catch (error) {
-      console.error("Error validating referral code:", error);
-      res.status(500).json({ message: "Failed to validate referral code" });
+      console.error("Error validating code:", error);
+      res.status(500).json({ message: "Failed to validate code" });
     }
   });
 
@@ -586,129 +586,112 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const {
-        cartItems,
-        promoCode,
-        parentEmail,
-        childName,
-        parentName,
-        locationName,
-        referralName,
-        referralCode,
-      } = req.body;
+      await freshSettings(2_000);
+      if (!settingsLoaded()) {
+        return res.status(503).json({ message: "Checkout isn't available right now. Please try again in a few minutes." });
+      }
+
+      const { cartItems, parentEmail: formEmail } = req.body;
+      const childName = String(req.body.childName ?? "").trim().slice(0, 100);
+      const parentName = String(req.body.parentName ?? "").trim().slice(0, 100);
       
       if (!cartItems || !Array.isArray(cartItems) || cartItems.length === 0) {
         return res.status(400).json({ message: "Cart items are required" });
       }
 
-      if (!parentEmail || !childName) {
+      if (!formEmail || !childName) {
         return res.status(400).json({ message: "Email and child name are required" });
       }
 
-      const normalizedReferral = referralName
-        ? normalizeReferralName(String(referralName))
-        : null;
-      if (referralName && String(referralName).trim() && !normalizedReferral) {
-        return res.status(400).json({ message: "Invalid referral name" });
+      // Registrations belong to an account, and are looked up by its verified
+      // email, so that email wins over whatever was typed on the form.
+      let parentEmail: string = formEmail;
+      let parentId = "";
+      const isGuest = req.body.guest === true;
+      if (isGuest) {
+        // Guests get no account now, but the registration is still theirs by
+        // email: it shows up if they ever sign in with this address.
+        parentEmail = String(formEmail).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
+          return res.status(400).json({ message: "Please enter a valid email address" });
+        }
+      } else if ((await accountsStatus()).configured) {
+        const parent = await getParent(req, res);
+        if (!parent) {
+          return res.status(401).json({ code: "AUTH_REQUIRED", message: "Please sign in to finish registering." });
+        }
+        parentEmail = parent.email;
+        parentId = parent.id;
+      }
+      const typedEmail = String(formEmail).trim().toLowerCase();
+
+      // The browser says which weeks; everything else, prices included, is
+      // looked up here.
+      if (!isRegistrationOpen()) {
+        return res.status(400).json({ message: "Registration isn't open yet." });
+      }
+      const weekIds: string[] = cartItems.map((item: any) => String(item?.weekId ?? ""));
+      const cartWeeks = weekIds.map((id) => findWeek(id));
+      const location = LOCATIONS.find((l) => l.id === cartWeeks[0]?.location);
+      const onSale = new Map((location ? weeksFor(location.id) : []).map((w) => [w.id, w]));
+      if (!location || new Set(weekIds).size !== weekIds.length || !weekIds.every((id) => onSale.has(id))) {
+        return res.status(400).json({ message: "One of the weeks in your cart is no longer available. Please remove it and choose again." });
+      }
+      const unavailable = weekIds.map((id) => onSale.get(id)!).find((w) => w.status === "full" || isWeekClosed(w.id));
+      if (unavailable) {
+        return res.status(400).json({
+          message: `${weekLabel(unavailable)} ${unavailable.status === "full" ? "is full" : "has already started"}. Please remove it from your cart.`,
+        });
       }
 
-      let referralValidation: Awaited<ReturnType<typeof validateReferralCode>> | null = null;
-      if (referralCode && String(referralCode).trim()) {
-        referralValidation = await validateReferralCode(String(referralCode));
-        if (!referralValidation.valid) {
-          const definition = lookupReferralCode(String(referralCode));
-          const message =
-            referralValidation.reason === "exhausted"
-              ? definition
-                ? `This referral code has already been used ${definition.maxUses} times.`
-                : "This referral code has reached its usage limit."
-              : "Invalid referral code";
-          return res.status(400).json({ message });
-        }
+      const lines = weekIds.map((weekId, i) => {
+        const paymentType = cartItems[i].paymentType === "deposit" ? ("deposit" as const) : ("full" as const);
+        const week = onSale.get(weekId)!;
+        return { weekId, paymentType, label: weekLabel(week), fullPrice: week.price, price: paymentType === "deposit" ? DEPOSIT_DOLLARS : week.price };
+      });
+
+      // promoCode and referralCode are what pages opened before an update send.
+      const typedCode = String(req.body.code || req.body.referralCode || req.body.promoCode || "").trim();
+      const checked = typedCode ? await checkCode(stripe, typedCode) : null;
+      if (checked && !checked.valid) return res.status(400).json({ message: checked.message });
+      const code = checked?.valid ? checked.code : null;
+      const { prices, saved, problem } = priceCart(lines, code);
+      if (code && problem) {
+        return res.status(400).json({
+          message: problem === "deposit" ? "This code only applies to full payments, not deposits." : "This code doesn't work for the weeks in your cart.",
+        });
       }
-
-      let pricedItems = cartItems.map((item: any) => ({ ...item }));
-
-      if (referralValidation?.valid && referralValidation.discountCents > 0) {
-        // Discount codes only apply to the final (full) payment, never deposits.
-        const hasFullPayment = pricedItems.some(
-          (item: any) => (item.paymentType ?? "full") !== "deposit",
-        );
-        if (!hasFullPayment) {
-          return res.status(400).json({
-            message:
-              "This code only applies to the final (full) payment, not deposits.",
-          });
-        }
-
-        const basePrices: number[] = [];
-        const paymentTypes: Array<string | undefined> = [];
-        for (const item of pricedItems) {
-          const week = item.weekId ? await storage.getWeek(item.weekId) : undefined;
-          basePrices.push(
-            getItemBasePriceDollars(item, week?.priceCents ?? 50000),
-          );
-          paymentTypes.push(item.paymentType);
-        }
-        const discountDollars = referralValidation.discountCents / 100;
-        const discountedPrices = applyOrderDiscount(
-          basePrices,
-          discountDollars,
-          paymentTypes,
-        );
-        pricedItems = pricedItems.map((item: any, index: number) => ({
-          ...item,
-          price: discountedPrices[index],
-        }));
-      }
-
-      const appliedCode = referralValidation?.valid
-        ? referralValidation.displayCode
-        : promoCode?.trim()
-          ? String(promoCode).trim().toUpperCase()
-          : normalizedReferral || '';
-
-      const codeType = referralValidation?.valid
-        ? referralValidation.type
-        : normalizedReferral
-          ? "teacher_name"
-          : promoCode?.trim()
-            ? "promo"
-            : "";
-
-      const discountCents = referralValidation?.valid
-        ? String(referralValidation.discountCents)
-        : "";
+      const appliedCode = code?.code ?? "";
+      const discountCents = Math.round(saved * 100);
+      const locationName = location.name;
 
       // Get the host for redirect URLs
       const protocol = req.get('x-forwarded-proto') || (req.secure ? 'https' : 'http');
       const host = `${protocol}://${req.get('host')}`;
 
-      const lineItems = pricedItems.map((item: any, index: number) => {
-        const amount = Math.round(item.price * 100);
-        const itemLocation = item.location || locationName || 'Unknown Location';
-        const weekLabel = item.weekLabel || item.label || 'Week';
-        const paymentTypeLabel = item.paymentType === 'deposit' ? '(Deposit)' : '(Full Payment)';
-        const codeSuffix = appliedCode && index === 0 ? ` — CODE: ${appliedCode}` : '';
-        const baseName = `${childName} - ${itemLocation} - ${weekLabel} ${paymentTypeLabel}`;
-        const baseDescription = `${childName} - ${itemLocation} - ${weekLabel} ${item.paymentType === 'deposit' ? '$150 deposit payment' : 'Full payment'}`;
-
+      const lineItems = lines.map((line, index) => {
+        const isDeposit = line.paymentType === "deposit";
+        const codeSuffix = appliedCode && index === 0 ? ` — CODE: ${appliedCode}` : "";
+        const base = `${childName} - ${locationName} - ${line.label}`;
         return {
           price_data: {
             currency: 'usd',
             product_data: {
-              name: `${baseName}${codeSuffix}`,
-              description: `${baseDescription}${codeSuffix}`,
+              name: `${base} ${isDeposit ? "(Deposit)" : "(Full Payment)"}${codeSuffix}`,
+              description: `${base} ${isDeposit ? `$${DEPOSIT_DOLLARS} deposit payment` : "Full payment"}${codeSuffix}`,
             },
-            unit_amount: amount,
+            unit_amount: Math.round(prices[index] * 100),
           },
           quantity: 1,
         };
       });
 
-      const cartTotal = pricedItems.reduce((total: number, item: any) => {
-        return total + item.price;
-      }, 0);
+      const weekAmounts = lineItems.map((line) => line.price_data.unit_amount);
+      const cartTotal = weekAmounts.reduce((a, b) => a + b, 0) / 100;
+      // Stripe takes nothing, or at least 50 cents.
+      if (cartTotal > 0 && cartTotal < 0.5) {
+        return res.status(400).json({ message: "This total is too small to pay by card. Please email theacappellaworkshop@gmail.com." });
+      }
       const processingFee = Math.round(cartTotal * 0.036 * 100);
 
       if (processingFee > 0) {
@@ -726,15 +709,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       let cancelUrl = `${host}/camp-registration`;
-      if (locationName?.toLowerCase().includes('newton')) {
+      if (location.id === 'newton-wellesley') {
         cancelUrl = `${host}/newton/register`;
-      } else if (locationName?.toLowerCase().includes('wayland')) {
+      } else if (location.id === 'wayland') {
         cancelUrl = `${host}/wayland/register`;
       }
 
-      const registrationPromoCode = referralValidation?.valid
-        ? referralValidation.code
-        : promoCode || normalizedReferral || '';
+      // Stripe allows 500 characters here; labels can always be looked up again.
+      const itemsJson = (labels: boolean) => JSON.stringify(lines.map((line) => ({
+        week_id: line.weekId,
+        ...(labels && { week_label: line.label, student_name: childName }),
+        payment_type: line.paymentType,
+      })));
+
+      const metadata = {
+        parentEmail,
+        ...(parentId && { parentId }),
+        ...(isGuest && { guest: '1' }),
+        ...(parentId && typedEmail !== parentEmail && { formEmail: typedEmail.slice(0, 254) }),
+        childName,
+        parentName,
+        locationName,
+        items_json: itemsJson(true).length <= 500 ? itemsJson(true) : itemsJson(false),
+        // Each week's full price today, so changing it later doesn't change what this family owes.
+        prices_json: JSON.stringify(lines.map((line) => line.fullPrice)),
+        promoCode: appliedCode,
+        appliedCode,
+        codeType: code?.group ?? '',
+        // Read when working out what's still owed, so only when it belongs to one full payment.
+        discountCents: discountCents > 0 && lines.length === 1 && lines[0].paymentType === 'full' ? String(discountCents) : '',
+      };
+
+      // Local testing: record the order and skip Stripe altogether.
+      if (isFreeCheckout()) {
+        await syncFromCheckout(stripe, saveTestOrder(metadata, weekAmounts));
+        return res.json({ url: `${host}/success?ok=1` });
+      }
 
       const session = await stripe.checkout.sessions.create({
         payment_method_types: ['card'],
@@ -752,24 +762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             text: { default_value: childName },
           },
         ],
-        metadata: {
-          parentEmail,
-          childName,
-          parentName: parentName || '',
-          locationName: locationName || '',
-          items_json: JSON.stringify(pricedItems.map((item: any) => ({
-            week_id: item.weekId,
-            week_label: item.weekLabel || item.label || 'Week',
-            student_name: childName,
-            payment_type: item.paymentType || 'full',
-          }))),
-          promoCode: registrationPromoCode,
-          referralName: normalizedReferral || '',
-          appliedCode,
-          codeType,
-          discountCents,
-          referrerLabel: referralValidation?.valid ? (referralValidation.label ?? '') : '',
-        },
+        metadata,
       });
 
       res.json({ url: session.url });
@@ -807,6 +800,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 min
   const MAX_CODE_ATTEMPTS = 5;
   const balanceCodes = new Map<string, { code: string; expiresAt: number; attempts: number; lastSentAt: number }>();
+  const codesSent = new Map<string, number[]>();
   const balanceTokens = new Map<string, { email: string; expiresAt: number }>();
 
   const emailFromValidToken = (token: unknown): string | null => {
@@ -822,7 +816,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Step 1: request a verification code. Only emails with an actual record get a
   // code emailed (so we don't blast codes to arbitrary addresses).
-  app.post("/api/balance/send-code", express.json(), async (req, res) => {
+  app.post("/api/balance/send-code", limitEmailsPerVisitor, express.json(), async (req, res) => {
     try {
       if (!stripe) {
         return res.status(501).json({ message: "Balance lookup is unavailable (Stripe not configured)." });
@@ -837,11 +831,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (existing && Date.now() - existing.lastSentAt < 20_000) {
         return res.json({ sent: true, throttled: true });
       }
+      // Each new code brings 5 more guesses, so codes are limited too.
+      const recent = (codesSent.get(email) ?? []).filter((t) => Date.now() - t < 60 * 60_000);
+      if (recent.length >= 6) {
+        return res.status(429).json({ message: "Too many codes requested. Please wait an hour, or write to theacappellaworkshop@gmail.com." });
+      }
+      codesSent.set(email, [...recent, Date.now()]);
 
       // Always send a code to any valid email. Whether the email actually has a
       // registration is checked AFTER the code is verified (in verify-code), so
       // we never reveal registration status to someone who can't read the inbox.
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const code = String(randomInt(100000, 1000000));
       balanceCodes.set(email, {
         code,
         expiresAt: Date.now() + CODE_TTL_MS,
@@ -866,7 +866,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Step 2: verify the code. On success, returns the FULL balance summary
   // (including the child's full name — safe now that the caller proved they
   // control the email) and a short-lived token used to authorize checkout.
-  app.post("/api/balance/verify-code", express.json(), async (req, res) => {
+  app.post("/api/balance/verify-code", limitPerVisitor(30), express.json(), async (req, res) => {
     try {
       if (!stripe) {
         return res.status(501).json({ message: "Balance lookup is unavailable (Stripe not configured)." });
@@ -917,7 +917,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // secret ADMIN_BALANCE_KEY (set in the environment); the admin link is
   // /pay-balance?admin=<ADMIN_BALANCE_KEY>. Also issues a token so the admin can
   // start a checkout if needed.
-  app.get("/api/balance/admin-summary", async (req, res) => {
+  app.get("/api/balance/admin-summary", limitPerVisitor(30), async (req, res) => {
     try {
       if (!stripe) {
         return res.status(501).json({ message: "Balance lookup is unavailable (Stripe not configured)." });
@@ -967,7 +967,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Create Stripe Checkout for remaining deposit balance(s).
-  app.post("/api/balance-checkout", express.json(), async (req, res) => {
+  app.post("/api/balance-checkout", sameOrigin, express.json(), async (req, res) => {
     try {
       if (!stripe) {
         return res.status(501).json({
@@ -984,7 +984,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // The email comes from the verification token, not the client — a caller
       // can only pay for the email they actually verified.
-      const email = emailFromValidToken(token);
+      // Without a token, a signed-in parent pays for their own account's email.
+      const parent = token ? null : await getParent(req, res);
+      const email = parent?.email ?? emailFromValidToken(token);
       if (!email) {
         return res.status(401).json({ message: "Verification required. Please look up your balance again." });
       }
@@ -1072,18 +1074,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const protocol = req.get("x-forwarded-proto") || (req.secure ? "https" : "http");
       const host = `${protocol}://${req.get("host")}`;
 
+      const metadata = {
+        paymentType: "balance",
+        parentEmail: email,
+        ...(parent && { parentId: parent.id }),
+        balance_items_json: JSON.stringify(balanceItems),
+      };
+
+      // Local testing: record the order and skip Stripe altogether.
+      if (isFreeCheckout()) {
+        await syncFromCheckout(stripe, saveTestOrder(metadata, balanceItems.map((item) => item.balance_cents)));
+        return res.json({ url: `${host}${parent ? "/dashboard" : "/pay-balance"}?paid=1` });
+      }
+
       const session = await stripe.checkout.sessions.create({
         payment_method_types: ["card"],
         line_items: lineItems,
         mode: "payment",
-        success_url: `${host}/pay-balance?paid=1&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${host}/pay-balance?cancelled=1`,
+        success_url: `${host}${parent ? "/dashboard" : "/pay-balance"}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${host}${parent ? "/dashboard" : "/pay-balance"}?cancelled=1`,
         customer_email: email,
-        metadata: {
-          paymentType: "balance",
-          parentEmail: email,
-          balance_items_json: JSON.stringify(balanceItems),
-        },
+        metadata,
       });
 
       res.json({ url: session.url });
@@ -1131,7 +1142,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Reset visitor statistics (admin/dev only - be careful!)
-  app.post("/api/visits/reset", express.json(), async (req, res) => {
+  app.post("/api/visits/reset", adminOnly, express.json(), async (req, res) => {
     try {
       // Simple protection - you can add proper auth later
       const { confirm } = req.body;

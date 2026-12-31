@@ -2,14 +2,7 @@ import { Play, Camera } from 'lucide-react';
 import { PageBanner } from '@/components/PageBanner';
 import { delay, useReveal } from '@/hooks/use-reveal';
 import { useLocation } from '@/contexts/LocationContext';
-
-// Lexington gallery photos
-import lexPhoto1 from "@gallery/photo1.JPG";
-import lexPhoto2 from "@gallery/photo2.PNG";
-import lexPhoto3 from "@gallery/photo3.PNG";
-import lexPhoto4 from "@gallery/photo4.JPG";
-import lexPhoto5 from "@gallery/photo5.JPG";
-import lexPhoto6 from "@gallery/photo6.JPG";
+import { galleryPhoto, getGallery } from '@/lib/gallery';
 
 function toYouTubeEmbedUrl(url: string): string {
   try {
@@ -20,7 +13,7 @@ function toYouTubeEmbedUrl(url: string): string {
     }
 
     if (u.hostname.endsWith("youtube.com")) {
-      const id = u.searchParams.get("v");
+      const id = u.searchParams.get("v") ?? u.pathname.match(/^\/shorts\/([\w-]+)/)?.[1];
       return id ? `https://www.youtube.com/embed/${id}` : "";
     }
 
@@ -29,33 +22,6 @@ function toYouTubeEmbedUrl(url: string): string {
     return "";
   }
 }
-
-const LEXINGTON_VIDEOS = [
-  {
-    id: "lex-perf-1",
-    title: "Performance Video 1 (coming soon)",
-    description: "A full performance from our Lexington showcase.",
-    // If you have a YouTube/Vimeo embed URL later, put it here:
-    // youtubeUrl: "https://www.youtube.com/watch?v=...."
-    youtubeUrl: "",
-  },
-  {
-    id: "lex-perf-2",
-    title: "Performance Video 2 (coming soon)",
-    description: "Another showcase performance from Lexington.",
-    youtubeUrl: "",
-  },
-];
-
-// Lexington gallery photos (imported above)
-const LEXINGTON_PHOTOS: { src: string; alt: string }[] = [
-  { src: lexPhoto1, alt: "Lexington workshop performance" },
-  { src: lexPhoto2, alt: "Lexington students singing" },
-  { src: lexPhoto3, alt: "Lexington camp activity" },
-  { src: lexPhoto4, alt: "Lexington group rehearsal" },
-  { src: lexPhoto5, alt: "Lexington showcase moment" },
-  { src: lexPhoto6, alt: "Lexington camp highlights" },
-];
 
 // Wide photos lead each row; the rest share the remaining columns.
 const PHOTO_SPANS = [
@@ -67,7 +33,7 @@ const PHOTO_SPANS = [
   'lg:col-span-3',
 ];
 
-function GalleryPhoto({ src, alt }: { src: string; alt: string }) {
+function GalleryPhoto({ src, alt }: { src?: string; alt: string }) {
   return (
     <div className="photo h-64 sm:h-72 lg:h-[420px]">
       <img
@@ -91,7 +57,9 @@ export default function Gallery() {
   const { currentLocation } = useLocation();
   const isLex = currentLocation === 'lexington';
 
-  useReveal([currentLocation]);
+  const { photos, videos } = getGallery();
+
+  useReveal([currentLocation, photos, videos]);
 
   return (
     <div>
@@ -106,11 +74,11 @@ export default function Gallery() {
           <>
             <h2 data-reveal="" className="display text-3xl text-brand lg:text-[2.6rem]">Performance Videos</h2>
             <div className="mt-8 grid gap-10 md:grid-cols-2">
-              {LEXINGTON_VIDEOS.map((video, i) => (
-                <div key={video.id} data-reveal="" style={delay(i)}>
-                  {video.youtubeUrl && toYouTubeEmbedUrl(video.youtubeUrl) ? (
+              {videos.map((video, i) => (
+                <div key={`${i}-${video.title}`} data-reveal="" style={delay(i)}>
+                  {video.url && toYouTubeEmbedUrl(video.url) ? (
                     <iframe
-                      src={toYouTubeEmbedUrl(video.youtubeUrl)}
+                      src={toYouTubeEmbedUrl(video.url)}
                       title={video.title}
                       className="aspect-video w-full"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -143,9 +111,9 @@ export default function Gallery() {
 
         {isLex ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-6">
-            {LEXINGTON_PHOTOS.map((photo, i) => (
-              <div key={photo.src} data-reveal="photo" style={delay(i % 2)} className={PHOTO_SPANS[i]}>
-                <GalleryPhoto src={photo.src} alt={photo.alt} />
+            {photos.map((photo, i) => (
+              <div key={`${i}-${photo.key ?? photo.photo}`} data-reveal="photo" style={delay(i % 2)} className={PHOTO_SPANS[i % PHOTO_SPANS.length]}>
+                <GalleryPhoto src={galleryPhoto(photo)} alt={photo.alt} />
               </div>
             ))}
           </div>

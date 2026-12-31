@@ -1,0 +1,135 @@
+import express, { type Express, type Request, type Response } from "express";
+import type Stripe from "stripe";
+import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DashboardData } from "@shared/parent-forms";
+import { requireParent, sameOrigin, type Parent } from "./auth";
+import { deliverForms } from "./form-jobs";
+import { AnswerError, FormChangedError, formNames, healthUrl, questionnaireUrl, readHealthAnswers, submitAnswers } from "./google-forms";
+import { answersSchema } from "./form-routes";
+import { loadCampers } from "./parent-data";
+import { syncParent } from "./parent-sync";
+import { recordProblem } from "./site-problems";
+import { dbAsParent } from "./supabase";
+
+function fail(res: Response, what: string, err: unknown) {
+  console.error(`[parents] ${what}:`, err instanceof Error ? err.message : (err as any)?.message ?? err);
+  if (!res.headersSent) res.status(500).json({ message: "Something went wrong. Please try again." });
+}
+
+export function registerParentRoutes(app: Express, stripe: Stripe | null) {
+  const api = express.Router();
+  api.use(sameOrigin, requireParent, express.json({ limit: "50kb" }));
+
+  api.get("/dashboard", async (_req, res) => {
+    const parent = res.locals.parent as Parent;
+    let stale = false;
+    try {
+      if (!stripe) throw new Error("Stripe is not configured");
+      await syncParent(stripe, parent);
+    } catch (err) {
+      stale = true; // show the last saved figures rather than nothing
+      const why = err instanceof Error ? err.message : String(err);
+      console.error("[parents] sync failed:", why);
+      void recordProblem({ kind: "payment", message: "A parent's payments couldn't be checked, so their dashboard showed the last saved amounts.", detail: why, page: "/dashboard", email: parent.email });
+    }
+    try {
+      const db = dbAsParent(parent.accessToken);
+      const [profile, campers] = await Promise.all([
+        db.from("profiles").select("full_name, phone").eq("id", parent.id).maybeSingle(),
+        loadCampers(db, parent.id),
+      ]);
+      if (profile.error) throw new Error(profile.error.message);
+      const data: DashboardData = {
+        parent: { email: parent.email, name: profile.data?.full_name ?? "", phone: profile.data?.phone ?? "" },
+        campers,
+        formNames: formNames(Math.max(0, ...campers.map((c) => c.formsSeason ?? 0)) || undefined),
+        stale,
+      };
+      res.json(data);
+    } catch (err) {
+      fail(res, "dashboard", err);
+    }
+  });
+
+  api.put("/profile", async (req, res) => {
+    const parent = res.locals.parent as Parent;
+    const body = z.object({ name: z.string().trim().max(120), phone: z.string().trim().max(40) }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ message: "That name or phone number is too long." });
+    const { data, error } = await dbAsParent(parent.accessToken)
+      .from("profiles").update({ full_name: body.data.name || null, phone: body.data.phone || null }).eq("id", parent.id).select("id");
+    if (error || !data.length) return fail(res, "save profile", error ?? "no profile row");
+    res.json(body.data);
+  });
+
+  /** The parent's own camper, or null once a response has been sent. */
+  async function openCamper(req: Request, res: Response, db: SupabaseClient, parent: Parent) {
+    const camper = (await loadCampers(db, parent.id)).find((c) => c.id === req.params.camperId);
+    if (!camper) { res.status(404).json({ message: "Camper not found" }); return null; }
+    if (camper.formsSeason === null) { res.status(409).json({ message: "This camp week has finished, so its forms are closed." }); return null; }
+    return { ...camper, formsSeason: camper.formsSeason };
+  }
+
+  api.put("/campers/:camperId/health", async (req: Request, res: Response) => {
+    const parent = res.locals.parent as Parent;
+    const answers = answersSchema.safeParse(req.body?.answers);
+    if (!answers.success) return res.status(400).json({ message: "Those answers couldn't be read. Please try again." });
+    try {
+      const db = dbAsParent(parent.accessToken);
+      const camper = await openCamper(req, res, db, parent);
+      if (!camper) return;
+      const url = healthUrl(camper.formsSeason);
+      if (!url) return res.status(404).json({ message: "Unknown form" });
+      const health = await readHealthAnswers(url, answers.data, req.body?.version);
+      if (Buffer.byteLength(JSON.stringify(health)) > 15_000) return res.status(400).json({ message: "Those answers are too long. Please shorten them." });
+      const { error } = await db.from("camper_forms").upsert(
+        { camper_id: camper.id, parent_id: parent.id, season: camper.formsSeason, medical: health },
+        { onConflict: "camper_id,season" },
+      );
+      if (error) throw new Error(error.message);
+      // Saved. If Google can't be reached, the hourly job tries again.
+      await deliverForms(camper.id, camper.formsSeason, health, parent.email);
+      res.json({ health });
+    } catch (err) {
+      if (err instanceof AnswerError) return res.status(400).json({ message: err.message, field: err.field });
+      if (err instanceof FormChangedError) return res.status(409).json({ code: "FORM_CHANGED", message: err.message });
+      fail(res, "save health form", err);
+    }
+  });
+
+  api.post("/campers/:camperId/questionnaire", async (req: Request, res: Response) => {
+    const parent = res.locals.parent as Parent;
+    const answers = answersSchema.safeParse(req.body?.answers);
+    if (!answers.success) return res.status(400).json({ message: "Those answers couldn't be read. Please try again." });
+    try {
+      const db = dbAsParent(parent.accessToken);
+      const camper = await openCamper(req, res, db, parent);
+      if (!camper) return;
+      const url = questionnaireUrl(camper.formsSeason);
+      if (!url) return res.status(404).json({ message: "Unknown form" });
+      if (camper.questionnaireDone) return res.json({ ok: true });
+      const mark = async (questionnaire: object | null) => {
+        const { error } = await db.from("camper_forms").upsert(
+          { camper_id: camper.id, parent_id: parent.id, season: camper.formsSeason, questionnaire },
+          { onConflict: "camper_id,season" },
+        );
+        if (error) throw new Error(error.message);
+      };
+      // Marked first: if that can't be saved, nothing has gone to Google twice.
+      await mark({ submittedAt: new Date().toISOString() });
+      try {
+        await submitAnswers(url, answers.data, () => parent.email);
+      } catch (err) {
+        await mark(null);
+        if (err instanceof AnswerError) return res.status(400).json({ message: err.message, field: err.field });
+        console.error("[forms] questionnaire not sent:", err instanceof Error ? err.message : err);
+        return res.status(502).json({ message: "We couldn't send your answers just now. They're still here, so please try again." });
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, "save questionnaire", err);
+    }
+  });
+
+  app.use("/api/parent", api);
+}

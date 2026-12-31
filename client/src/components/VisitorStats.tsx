@@ -40,7 +40,7 @@ export function VisitorStats() {
   }
 
   return (
-    <p>
+    <p data-no-edit="">
       <span className="font-bold tabular-nums">{stats.totalVisits.toLocaleString()}</span> unique visitors
       {stats.visitsToday > 0 && <span className="tabular-nums"> · {stats.visitsToday} today</span>}
     </p>

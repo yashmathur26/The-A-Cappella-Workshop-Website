@@ -80,12 +80,12 @@ The server picks the row by, in priority order: (1) hidden session-ID column if 
 
 ## Diagnose problems
 
-The server exposes a diagnostic endpoint that fetches your CSV and reports what it sees:
+The server exposes a diagnostic endpoint that fetches your CSV and reports what it sees. It shows families' details, so sign in to the website as an admin first, then open one of these:
 
-```bash
-curl 'https://your-site.com/api/sheet-diagnostic?location=lexington'
-curl 'https://your-site.com/api/sheet-diagnostic?location=newton-wellesley'
-curl 'https://your-site.com/api/sheet-diagnostic?location=wayland'
+```
+https://your-site.com/api/sheet-diagnostic?location=lexington
+https://your-site.com/api/sheet-diagnostic?location=newton-wellesley
+https://your-site.com/api/sheet-diagnostic?location=wayland
 ```
 
 It returns the URL it's hitting, the resolved column indices, and the last 3 rows of the sheet. If a recent submission isn't in `lastRows`, **that's the cache**, not a bug — set up the webhook (above).

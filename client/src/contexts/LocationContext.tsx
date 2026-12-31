@@ -1,7 +1,11 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { NEWTON_FORM_EMBED_URL, getWaylandFormEmbedUrl } from '@/lib/registration-form-urls';
+import { DEPOSIT_DOLLARS } from '@shared/promo';
+import { isShown, settings, weekLabel, weeksFor, type CampWeekSetting } from '@shared/site-settings';
+import { formEmbedUrl } from '@/lib/registration-form-urls';
 
 export type Location = 'lexington' | 'newton-wellesley' | 'wayland';
+
+export type CampWeek = CampWeekSetting & { label: string };
 
 interface LocationData {
   name: string;
@@ -9,29 +13,19 @@ interface LocationData {
   heroTitle: string;
   heroSubtitle: string;
   phone: string;
-  address: string;
-  addressLine2: string;
-  mapUrl: string;
   colors: {
     primary: string;
     accent: string;
     gradient: string;
   };
-  weeks: Array<{
-    id: string;
-    label: string;
-    price: number;
-    spots: number;
-    venue?: {
-      name: string;
-      address: string;
-      addressLine2: string;
-      mapUrl: string;
-    };
-  }>;
+  weeks: CampWeek[];
+  /** Each place its weeks are held, with those weeks. */
+  venues: { name: string; address: string; mapUrl: string; weeks: CampWeek[] }[];
   pricing: {
-    full: number;
     deposit: number;
+    /** "$500", or "$500 to $600" when weeks differ. */
+    fullText: string;
+    restText: string;
   };
   /** Google Form or Typeform embed URL (e.g. https://form.typeform.com/to/XXXXX) */
   formUrl?: string;
@@ -47,17 +41,39 @@ interface LocationContextType {
 
 const LocationContext = createContext<LocationContextType | undefined>(undefined);
 
-// Generate a random number between 15 and 18 (inclusive) based on week ID
-// This ensures each week gets a consistent random value
-function getRandomSpots(weekId: string): number {
-  // Use week ID as seed for consistent randomness
-  let hash = 0;
-  for (let i = 0; i < weekId.length; i++) {
-    hash = ((hash << 5) - hash) + weekId.charCodeAt(i);
-    hash = hash & hash; // Convert to 32-bit integer
+/** The exact Google Maps pin for places camp has used before. Others are looked up by address. */
+const MAPS: Record<string, string> = {
+  '9 Piper Rd, Lexington, MA 02421': 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus',
+  '755 Massachusetts Avenue, Lexington, MA 02420': 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d5889.806471077892!2d-71.20957172382262!3d42.4297945306929!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39d9180f2a243%3A0xcb6c786189931c66!2sFollen%20Church!5e0!3m2!1sen!2sus!4v1768470391604!5m2!1sen!2sus',
+  '1860 Washington St, Newton, MA 02466': 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3160.5309634794144!2d-71.24349952382687!3d42.33576543663596!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e3789ce4b32ab9%3A0x592d306c4d44fe37!2sHebrew%20College!5e1!3m2!1sen!2sus!4v1766546337890!5m2!1sen!2sus',
+  '141 Boston Post Rd, Wayland, MA 01778': 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3159.317477380504!2d-71.34912842382583!3d42.35990583511107!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e385a89cc2a215%3A0xb42b711833c755b9!2s141%20Boston%20Post%20Rd%2C%20Wayland%2C%20MA%2001778!5e1!3m2!1sen!2sus!4v1766546376182!5m2!1sen!2sus',
+};
+
+function priceText(weeks: CampWeekSetting[], less = 0) {
+  const prices = weeks.map((w) => w.price - less);
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  return low === high ? `$${low}` : `$${low} to $${high}`;
+}
+
+/** What the admin page's "Weeks & prices" says about a location. */
+function fromSettings(location: Location): Pick<LocationData, 'weeks' | 'venues' | 'pricing' | 'formUrl'> {
+  const weeks = weeksFor(location).map((w) => ({ ...w, label: weekLabel(w) }));
+  const venues: LocationData['venues'] = [];
+  for (const week of weeks) {
+    const known = venues.find((v) => v.name === week.venue && v.address === week.address);
+    if (known) known.weeks.push(week);
+    else venues.push({ name: week.venue, address: week.address, weeks: [week], mapUrl: MAPS[week.address] ?? `https://www.google.com/maps?q=${encodeURIComponent(`${week.venue}, ${week.address}`)}&output=embed` });
   }
-  // Generate number between 15-18
-  return 15 + (Math.abs(hash) % 4);
+  // Before this summer's weeks are added, last summer's prices are the best guide.
+  const all = settings.camps.weeks.filter((w) => w.location === location);
+  const latest = all.reduce((year, w) => (w.start > year ? w.start : year), '').slice(0, 4);
+  const priced = weeks.length ? weeks : all.filter((w) => w.start.startsWith(latest));
+  return {
+    weeks,
+    venues,
+    pricing: { deposit: DEPOSIT_DOLLARS, fullText: priced.length ? priceText(priced) : 'To be announced', restText: priced.length ? priceText(priced, DEPOSIT_DOLLARS) : 'the rest' },
+    formUrl: formEmbedUrl(location),
+  };
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
@@ -70,81 +86,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       heroTitle: 'Lexington A Cappella Workshop',
       heroSubtitle: 'Join us for a week of learning, music, and fun!',
       phone: '(781) 357-7819',
-      address: 'Temple Emunah',
-      addressLine2: '9 Piper Rd, Lexington, MA 02421',
-      mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus',
       colors: {
         primary: 'from-blue-custom via-indigo-custom to-teal-custom',
         accent: 'text-sky-custom',
         gradient: 'bg-gradient-to-r from-blue-600 to-indigo-600',
       },
-      weeks: [
-        { 
-          id: "lex-wk1", 
-          label: "July 27–31, 2026", 
-          price: 500, 
-          spots: getRandomSpots("lex-wk1"),
-          venue: {
-            name: "Temple Emunah",
-            address: "Temple Emunah",
-            addressLine2: "9 Piper Rd, Lexington, MA 02421",
-            mapUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus"
-          }
-        },
-        { 
-          id: "lex-wk2", 
-          label: "August 3–7, 2026", 
-          price: 500, 
-          spots: getRandomSpots("lex-wk2"),
-          venue: {
-            name: "Follen Church",
-            address: "Follen Church",
-            addressLine2: "755 Massachusetts Avenue, Lexington, MA 02420",
-            mapUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d5889.806471077892!2d-71.20957172382262!3d42.4297945306929!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39d9180f2a243%3A0xcb6c786189931c66!2sFollen%20Church!5e0!3m2!1sen!2sus!4v1768470391604!5m2!1sen!2sus"
-          }
-        },
-        { 
-          id: "lex-wk3", 
-          label: "August 10–14, 2026", 
-          price: 500, 
-          spots: getRandomSpots("lex-wk3"),
-          venue: {
-            name: "Temple Emunah",
-            address: "Temple Emunah",
-            addressLine2: "9 Piper Rd, Lexington, MA 02421",
-            mapUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus"
-          }
-        },
-        { 
-          id: "lex-wk4", 
-          label: "August 17–21, 2026", 
-          price: 500, 
-          spots: getRandomSpots("lex-wk4"),
-          venue: {
-            name: "Temple Emunah",
-            address: "Temple Emunah",
-            addressLine2: "9 Piper Rd, Lexington, MA 02421",
-            mapUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus"
-          }
-        },
-        { 
-          id: "lex-wk5", 
-          label: "August 24–28, 2026", 
-          price: 500, 
-          spots: getRandomSpots("lex-wk5"),
-          venue: {
-            name: "Follen Church",
-            address: "Follen Church",
-            addressLine2: "755 Massachusetts Avenue, Lexington, MA 02420",
-            mapUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d5889.806471077892!2d-71.20957172382262!3d42.4297945306929!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39d9180f2a243%3A0xcb6c786189931c66!2sFollen%20Church!5e0!3m2!1sen!2sus!4v1768470391604!5m2!1sen!2sus"
-          }
-        }
-      ],
-      pricing: {
-        full: 500,
-        deposit: 150,
-      },
-      formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLSdHXYEXmGe39_L3Uq8f-T0653oFF2DEGLQMBDgN0vDC4ox1hA/viewform?embedded=true',
+      ...fromSettings('lexington'),
     },
     'newton-wellesley': {
       name: 'Newton',
@@ -152,23 +99,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       heroTitle: 'Newton A Cappella Workshop',
       heroSubtitle: 'Join us for a week of learning, music, and fun!',
       phone: '(781) 879-4539',
-      address: 'Hebrew College',
-      addressLine2: '1860 Washington St, Newton, MA 02466',
-      mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3160.5309634794144!2d-71.24349952382687!3d42.33576543663596!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e3789ce4b32ab9%3A0x592d306c4d44fe37!2sHebrew%20College!5e1!3m2!1sen!2sus!4v1766546337890!5m2!1sen!2sus',
       colors: {
         primary: 'from-emerald-600 via-green-500 to-teal-400',
         accent: 'text-emerald-400',
         gradient: 'bg-gradient-to-r from-emerald-600 to-green-600',
       },
-      weeks: [
-        { id: "nw-wk2", label: "August 17–21, 2026", price: 600, spots: getRandomSpots("nw-wk2") }
-      ],
-      pricing: {
-        full: 600,
-        deposit: 150,
-      },
-      // Newton-only form. Server: `GOOGLE_SHEET_CSV_URL_NEWTON` = published CSV for this form’s responses.
-      formUrl: NEWTON_FORM_EMBED_URL,
+      ...fromSettings('newton-wellesley'),
     },
     wayland: {
       name: 'Wayland',
@@ -176,24 +112,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       heroTitle: 'Wayland A Cappella Workshop',
       heroSubtitle: 'Join us for a week of learning, music, and fun!',
       phone: '(781) 879-4539',
-      address: 'Wayland Location',
-      addressLine2: '141 Boston Post Rd, Wayland, MA 01778',
-      mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3159.317477380504!2d-71.34912842382583!3d42.35990583511107!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e385a89cc2a215%3A0xb42b711833c755b9!2s141%20Boston%20Post%20Rd%2C%20Wayland%2C%20MA%2001778!5e1!3m2!1sen!2sus!4v1766546376182!5m2!1sen!2sus',
       colors: {
         primary: 'from-purple-500 via-violet-500 to-fuchsia-400',
         accent: 'text-violet-400',
         gradient: 'bg-gradient-to-r from-purple-600 to-violet-600',
       },
-      weeks: [
-        { id: "way-wk1", label: "August 3–7, 2026", price: 600, spots: getRandomSpots("way-wk1") }
-      ],
-      pricing: {
-        full: 600,
-        deposit: 150,
-      },
-      // Wayland-only form (separate from Newton). Configure URL in `registration-form-urls.ts` or `VITE_WAYLAND_FORM_EMBED_URL`.
-      // Server: `GOOGLE_SHEET_CSV_URL_WAYLAND` = published CSV for Wayland’s responses.
-      formUrl: getWaylandFormEmbedUrl(),
+      ...fromSettings('wayland'),
     },
   };
 
@@ -205,8 +129,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   // Load saved location on mount and apply theme
   useEffect(() => {
     const saved = localStorage.getItem('acapella-location') as Location;
-    // Public locations only — Newton remains available via /newton routes but is not restored from storage
-    if (saved === 'lexington' || saved === 'wayland') {
+    // Newton is only reached from its own pages, so it isn't restored.
+    if (saved === 'lexington' || (saved === 'wayland' && isShown('wayland'))) {
       setCurrentLocation(saved);
     }
   }, []);

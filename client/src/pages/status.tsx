@@ -1,11 +1,29 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
+import { GuestAccount } from '@/components/GuestAccount';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { CartManager } from '@/lib/cart';
+import { useSession } from '@/lib/session';
+
+// view=parent, so an admin who signs up a child isn't sent to the admin page.
+const ACCOUNT = '/dashboard?view=parent';
 
 export default function Status() {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const [isSuccess, setIsSuccess] = useState(false);
+  const { data: session } = useSession();
+  const [stay, setStay] = useState(false);
+  // Stays on while a guest finishes their account, although the code signs them in partway.
+  const [asGuest, setAsGuest] = useState(false);
+  if (session?.configured && !session.user && !asGuest) setAsGuest(true);
+  const goingToAccount = isSuccess && Boolean(session?.user) && !asGuest && !stay;
+
+  // Long enough to read the page. Replaces it, so Back doesn't return here and move on again.
+  useEffect(() => {
+    if (!goingToAccount) return;
+    const timer = setTimeout(() => navigate(ACCOUNT, { replace: true }), 8000);
+    return () => clearTimeout(timer);
+  }, [goingToAccount, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -39,6 +57,8 @@ export default function Status() {
           <h1 className="display rise mt-6 text-4xl text-brand lg:text-6xl">Thank you for signing up!</h1>
           <p className="rise mt-5 text-xl">Your registration has been successfully completed and your payment has been processed.</p>
 
+          {asGuest && <GuestAccount accountPath={ACCOUNT} google={Boolean(session?.google)} preview={session?.preview} />}
+
           <div className="mt-10 grid gap-8 border-y border-line py-8 sm:grid-cols-2 sm:gap-12">
             <div>
               <h2 className="text-xl font-black text-brand">Payment Receipt</h2>
@@ -50,13 +70,24 @@ export default function Status() {
             <div>
               <h2 className="text-xl font-black text-brand">What's Next?</h2>
               <p className="mt-2">
-                We'll send you additional forms and camp information closer to your session date.
+                {session?.configured
+                  ? "Fill in the camp forms in your account. We'll send you more camp information closer to your session date."
+                  : "We'll send you additional forms and camp information closer to your session date."}{' '}
                 Keep an eye on your email for important updates and preparation materials.
               </p>
             </div>
           </div>
 
-          <Link href="/" className="btn mt-10">Return to Home</Link>
+          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+            {session?.user && !asGuest && <Link href={ACCOUNT} className="btn">Go to my account</Link>}
+            <Link href="/" className={session?.configured ? 'btn btn-line' : 'btn'}>Return to Home</Link>
+          </div>
+          {goingToAccount && (
+            <p role="status" className="mt-4">
+              Taking you to your account in a few seconds.{' '}
+              <button type="button" onClick={() => setStay(true)} className="link-drawn py-2 font-bold text-brand">Stay on this page</button>
+            </p>
+          )}
         </div>
       ) : (
         <div className="max-w-2xl">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'wouter';
 import { X, ShoppingCart } from 'lucide-react';
 import { CartManager } from '@/lib/cart';
+import { FREE_CHECKOUT } from '@/lib/season';
 import { Panel } from '@/components/ui/panel';
 import { BrandButton } from '@/components/ui/brand-button';
 
@@ -12,7 +13,7 @@ interface CartPopupProps {
 
 export function CartPopup({ isOpen, onClose }: CartPopupProps) {
   const cartItems = CartManager.getCartItems();
-  const cartTotal = CartManager.getCartTotal();
+  const cartTotal = FREE_CHECKOUT ? 0 : CartManager.getCartTotal();
 
   return (
     <>

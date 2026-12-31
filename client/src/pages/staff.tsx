@@ -2,20 +2,19 @@ import { PageBanner } from "@/components/PageBanner";
 import { StaffAvatar } from "@/components/StaffAvatar";
 import { delay, useReveal } from "@/hooks/use-reveal";
 import { SEASON } from "@/lib/season";
-import { ROSTER, type CampWeek } from "@/lib/staff-roster";
+import { getRoster, type StaffGroup } from "@/lib/staff-roster";
 
-function WeekSection({ week, shaded }: { week: CampWeek; shaded: boolean }) {
+function WeekSection({ week, shaded }: { week: StaffGroup; shaded: boolean }) {
   return (
     <section className={shaded ? "bg-mist" : undefined}>
       <div className="wrap grid gap-10 py-14 lg:grid-cols-[1fr_2.4fr] lg:gap-16 lg:py-20">
         <header data-reveal="" className="lg:sticky lg:top-32 lg:self-start">
-          <p className="text-lg font-bold text-brand-second">Week {week.number}</p>
-          <h2 className="display mt-1 whitespace-nowrap text-[1.8rem] text-brand">{week.dates}</h2>
+          <p className="text-lg font-bold text-brand-second">{week.title}</p>
+          <h2 className="display mt-1 text-[1.8rem] lg:whitespace-nowrap text-brand">{week.dates}</h2>
           <p className="mt-4 font-bold">{week.venue}</p>
           <p>
             {week.teachers.length} {week.teachers.length === 1 ? "teacher" : "teachers"}
-            {" · "}
-            {week.tas.length} TAs
+            {week.tas.length > 0 && ` · ${week.tas.length} ${week.tas.length === 1 ? "TA" : "TAs"}`}
           </p>
         </header>
 
@@ -62,7 +61,7 @@ export default function Staff() {
         </p>
       </PageBanner>
 
-      {ROSTER.map((week, i) => (
+      {getRoster().map((week, i) => (
         <WeekSection key={week.id} week={week} shaded={i % 2 === 1} />
       ))}
     </div>

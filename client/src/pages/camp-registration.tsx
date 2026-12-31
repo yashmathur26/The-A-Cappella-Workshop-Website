@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Panel } from '@/components/ui/panel';
 import { PageBanner } from '@/components/PageBanner';
@@ -7,10 +7,13 @@ import { InteractiveCard } from '@/components/ui/interactive-card';
 import { AddToCartButton } from '@/components/ui/add-to-cart-button';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
-import { CartManager, type CartItem } from '@/lib/cart';
+import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
-import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from '@/lib/season';
+import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
+import { goToLoginBeforePaying, isGuestCheckout, rememberGuestEmail, takeResumeDetails } from '@/lib/checkout-resume';
+import { useSession } from '@/lib/session';
+import { RegistrationForm } from '@/components/RegistrationForm';
 import { useToast } from '@/hooks/use-toast';
 import { useLocation as useWouterLocation } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +22,8 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Tag, X, AlertTriangle, MapPin, ShoppingCart, CheckCircle2, Loader2, CreditCard, FileText } from "lucide-react";
 import { useLocation } from '@/contexts/LocationContext';
-import { isReferralCode } from '@shared/referral-codes';
+import { DEPOSIT_DOLLARS, describeRule, priceCart } from '@shared/promo';
+import { getCampWeekLabel } from '@shared/camp-week-labels';
 import { PromoReferralCodeField } from '@/components/PromoReferralCodeField';
 
 
@@ -64,6 +68,16 @@ const drawerPanel: Variants = {
   exit: { y: '100%', transition: { duration: 0.25 } },
 };
 
+/** apiRequest errors read `403: {"message":"..."}`; show only the message. */
+function serverMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : '';
+  try {
+    return JSON.parse(text.slice(text.indexOf('{'))).message || 'Checkout could not be opened. Please try again.';
+  } catch {
+    return 'Checkout could not be opened. Please try again.';
+  }
+}
+
 export default function Register() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -84,16 +98,16 @@ export default function Register() {
   const [showContactModal, setShowContactModal] = useState(false);
   const [autoFillFailed, setAutoFillFailed] = useState(false);
   const [isLoadingContact, setIsLoadingContact] = useState(false);
-  const [pendingDiscountCode, setPendingDiscountCode] = useState<{
-    code: string;
-    displayCode: string;
-    discountCents: number;
-    discountDollars: number;
-    usesRemaining: number;
-    type: string;
-  } | null>(null);
+  // A code that only works on full payments, entered with deposits in the cart.
+  const [pendingDiscountCode, setPendingDiscountCode] = useState<{ code: AppliedCode; saves: number } | null>(null);
   const [switchedToFull, setSwitchedToFull] = useState(false);
   const [checkoutTransition, setCheckoutTransition] = useState(false);
+  // Our own form normally; the embedded Google Form if ours can't be used.
+  const [useGoogleForm, setUseGoogleForm] = useState(false);
+  const showGoogleForm = useCallback(() => setUseGoogleForm(true), []);
+  const [isResuming, setIsResuming] = useState(false);
+  const [isGuest] = useState(isGuestCheckout);
+  const { data: session } = useSession();
   
   const [sessionId] = useState(() => {
     // Generate or retrieve session ID
@@ -116,7 +130,6 @@ export default function Register() {
 
   // Get location-specific weeks and pricing
   const WEEKS = locationData[currentLocation].weeks;
-  const locationPricing = locationData[currentLocation].pricing;
 
   // Weeks still open for signup float to the top; finished ones sink to the
   // bottom. `number` keeps each week's original position ("Week 3" stays
@@ -144,12 +157,6 @@ export default function Register() {
     }, 350);
     return () => clearTimeout(t);
   }, []);
-
-  // Weeks closed to new signups: shown with a "Full" badge and a waitlist note
-  // instead of payment options. Add a week id (e.g. "lex-wk2") to close it;
-  // remove it to reopen. Empty = every week is open.
-  const FULL_WEEK_IDS: string[] = ['lex-wk2'];
-
 
   useEffect(() => {
     setCart(CartManager.getCart());
@@ -185,7 +192,7 @@ export default function Register() {
 
   // Register email with server when user types it (so we can match form submission by email — no "Registration ID" field in form needed)
   useEffect(() => {
-    if (!showForm || !parentEmail.trim()) return;
+    if (!showForm || !useGoogleForm || !parentEmail.trim()) return;
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(parentEmail.trim())) return;
     const t = setTimeout(() => {
@@ -196,7 +203,7 @@ export default function Register() {
       }).catch(() => {});
     }, 800);
     return () => clearTimeout(t);
-  }, [showForm, parentEmail, sessionId]);
+  }, [showForm, useGoogleForm, parentEmail, sessionId]);
 
   // Poll for form submission status (and contact info from Google Sheet or webhook)
   // Keep polling even after formSubmitted=true until we get contact data
@@ -204,7 +211,7 @@ export default function Register() {
     const hasContactData = parentEmail.trim() && childName.trim();
     
     // Poll if: form is shown AND (form not submitted yet OR submitted but no contact data yet)
-    if (showForm && (!formSubmitted || !hasContactData)) {
+    if (showForm && useGoogleForm && (!formSubmitted || !hasContactData)) {
       const checkFormStatus = async () => {
         try {
           const response = await fetch(`/api/check-form-status/${sessionId}`);
@@ -246,7 +253,7 @@ export default function Register() {
         clearInterval(formCheckIntervalRef.current);
       }
     };
-  }, [showForm, formSubmitted, sessionId, toast, parentEmail, childName]);
+  }, [showForm, useGoogleForm, formSubmitted, sessionId, toast, parentEmail, childName]);
 
   const addWeekToCart = (weekId: string, paymentType: 'full' | 'deposit') => {
     const week = WEEKS.find(w => w.id === weekId);
@@ -289,147 +296,43 @@ export default function Register() {
     window.dispatchEvent(new Event('cartUpdated'));
   };
 
-  // Promo codes are validated in the browser, so a rejected one leaves no
-  // server-side trace. Report it (fire-and-forget) so failed code attempts can
-  // be looked up in the server logs when a family says their code didn't work.
-  const logCodeAttempt = (code: string, reason: string) => {
-    fetch('/api/log-code-attempt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, reason, parentEmail: parentEmail.trim() || undefined }),
-    }).catch(() => {});
-  };
-
   const handlePromoCodeSubmit = async () => {
-    if (!promoCode.trim()) {
-      setPromoError("");
+    const typed = promoCode.trim();
+    setPromoError("");
+    if (!typed) {
       CartManager.clearAppliedCode();
-      setCart(CartManager.getCart());
       return;
     }
 
     setIsApplyingCode(true);
     try {
-    if (isReferralCode(promoCode.trim())) {
-      try {
-        const response = await apiRequest('POST', '/api/validate-referral-code', {
-          code: promoCode.trim(),
-        });
-        const data = await response.json();
-        if (data.valid) {
-          // Discount codes only apply to the final (full) payment. If the cart
-          // is deposit-only, ask the customer to switch before applying.
-          if (data.discountCents > 0) {
-            const items = CartManager.getCartItems();
-            const hasFullPayment = items.some(item => item.paymentType === 'full');
-            const hasDeposit = items.some(item => item.paymentType === 'deposit');
-            if (hasDeposit && !hasFullPayment) {
-              setPendingDiscountCode({
-                code: data.code,
-                displayCode: data.displayCode ?? data.code,
-                discountCents: data.discountCents,
-                discountDollars: data.discountDollars,
-                usesRemaining: data.usesRemaining,
-                type: data.type,
-              });
-              setPromoError("");
-              return;
-            }
-          }
-          CartManager.setParentReferralCode(
-            data.code,
-            data.discountCents,
-            data.displayCode ?? data.code,
-          );
-          setPromoCode(data.displayCode ?? data.code);
-          setPromoError("");
-          setCart(CartManager.getCart());
-          if (data.discountCents > 0) {
-            toast({
-              title: "Code applied!",
-              description: `$${data.discountDollars} off! (${data.usesRemaining} use${data.usesRemaining === 1 ? "" : "s"} remaining)`,
-            });
-          } else {
-            toast({
-              title: "Referral recorded!",
-              description: `Referred by ${data.displayCode ?? data.code}`,
-            });
-          }
-          return;
-        }
-        setPromoError(data.message || "Invalid promo/referral code");
+      const response = await apiRequest('POST', '/api/validate-referral-code', { code: typed });
+      const data: { valid: boolean; message?: string; code: AppliedCode; usesLeft: number | null } = await response.json();
+      if (!data.valid) {
         CartManager.clearAppliedCode();
-        setCart(CartManager.getCart());
-        return;
-      } catch {
-        setPromoError("Could not validate code. Please try again.");
+        setPromoCode(typed);
+        setPromoError(data.message || "Invalid promo/referral code");
         return;
       }
-    }
-    
-    const result = CartManager.applyPromoOrReferral(promoCode.trim(), currentLocation);
-    if (result === 'cleared') {
-      setPromoError("");
-      setCart(CartManager.getCart());
-      return;
-    }
 
-    if (result === 'promo') {
-      // Check if EARLYBIRD can be applied (only for full payments)
-      if (promoCode.toUpperCase() === 'EARLYBIRD') {
-        const today = new Date();
-        const expiryDate = new Date('2026-02-15T23:59:59');
-        if (today > expiryDate) {
-          setPromoError("EARLYBIRD promo code has expired. It was only valid until February 15, 2026.");
-          logCodeAttempt(promoCode.trim(), 'expired');
-          CartManager.clearAppliedCode();
-          setCart(CartManager.getCart());
-          return;
-        }
-
-        const cart = CartManager.getCartItems();
-        const hasDepositItems = cart.some(item => item.paymentType === 'deposit');
-        if (hasDepositItems) {
-          setPromoError("EARLYBIRD discount only applies to full payments. Remove deposit items to use this code.");
-          logCodeAttempt(promoCode.trim(), 'deposit_only_cart');
-          CartManager.clearAppliedCode();
-          setCart(CartManager.getCart());
-          return;
-        }
+      const { saved, problem } = CartManager.getCartCount() ? priceCart(CartManager.getCart(), data.code) : { saved: 0, problem: null };
+      if (problem === 'weeks') {
+        CartManager.clearAppliedCode();
+        setPromoCode(typed);
+        setPromoError(`This code only works for ${data.code.weeks.map((id) => getCampWeekLabel(id)).join(' and ')}.`);
+        return;
+      }
+      if (problem === 'deposit') {
+        // Only for full payments: offer to switch before applying it.
+        setPendingDiscountCode({ code: data.code, saves: priceCart(CartManager.asFullPayments(), data.code).saved });
+        return;
       }
 
-      const appliedCode = CartManager.getPromoCode();
-      setPromoError("");
-      setPromoCode(appliedCode);
-      setCart(CartManager.getCart());
-      const saved = CartManager.getDiscountAmount();
-      toast({
-        title: "Promo code applied!",
-        description:
-          appliedCode === 'EXTRA'
-            ? saved > 0
-              ? `EXTRA: 50% off Aug 10–14 & Aug 24–28 — you saved $${saved}`
-              : "EXTRA applied — add the Aug 10–14 or Aug 24–28 week to get 50% off"
-            : `You saved $${saved} with code ${appliedCode}`,
-      });
-      return;
-    }
-
-    // Invalid
-    if (promoCode.toUpperCase() === 'EARLYBIRD') {
-      const today = new Date();
-      const expiryDate = new Date('2026-02-15T23:59:59');
-      if (today > expiryDate) {
-        setPromoError("EARLYBIRD promo code has expired. It was only valid until February 15, 2026.");
-        logCodeAttempt(promoCode.trim(), 'expired');
-      } else {
-        setPromoError("Invalid promo/referral code");
-        logCodeAttempt(promoCode.trim(), 'not_found');
-      }
-    } else {
-      setPromoError("Invalid promo/referral code");
-      logCodeAttempt(promoCode.trim(), 'not_found');
-    }
+      CartManager.setAppliedCode(data.code);
+      const left = data.usesLeft === null ? '' : ` (${data.usesLeft} use${data.usesLeft === 1 ? "" : "s"} remaining)`;
+      toast({ title: "Code applied!", description: saved > 0 ? `You saved $${saved}${left}` : `${describeRule(data.code)}${left}` });
+    } catch {
+      setPromoError("Could not validate code. Please try again.");
     } finally {
       setIsApplyingCode(false);
     }
@@ -445,25 +348,12 @@ export default function Register() {
     });
   };
 
-  // Resolve the full-payment price for a week (used when switching a deposit to full).
-  const resolveFullPrice = (weekId: string): number => {
-    const week = WEEKS.find(w => w.id === weekId);
-    return week ? week.price : locationPricing.full;
-  };
-
   // Customer confirmed switching their deposit(s) to full payment to use the code.
   const handleConfirmSwitchToFull = () => {
     if (!pendingDiscountCode) return;
-    const pending = pendingDiscountCode;
-    CartManager.convertDepositsToFull(resolveFullPrice);
-    CartManager.setParentReferralCode(
-      pending.code,
-      pending.discountCents,
-      pending.displayCode,
-    );
-    setPromoCode(pending.displayCode);
+    CartManager.convertDepositsToFull();
+    CartManager.setAppliedCode(pendingDiscountCode.code);
     setPromoError("");
-    setCart(CartManager.getCart());
     setSwitchedToFull(true);
   };
 
@@ -482,7 +372,7 @@ export default function Register() {
 
   // Customer declined switching — keep the deposit (no discount) and pay anyway.
   const handleCancelSwitchToFull = () => {
-    CartManager.removeParentReferralCode();
+    CartManager.clearAppliedCode();
     setPromoCode("");
     setPromoError("");
     setCart(CartManager.getCart());
@@ -502,11 +392,11 @@ export default function Register() {
 
   // Reset iframe detection refs when form section is shown/hidden
   useEffect(() => {
-    if (showForm) {
+    if (showForm && useGoogleForm) {
       initialLoadRef.current = false;
       formReadyRef.current = false;
     }
-  }, [showForm]);
+  }, [showForm, useGoogleForm]);
 
   // Detect Google Form submission via iframe load events
   // When the form is submitted, Google redirects the iframe to a confirmation page,
@@ -640,64 +530,28 @@ export default function Register() {
       return;
     }
 
-    const referralName = CartManager.getReferralName() || undefined;
-    const parentReferralCode = CartManager.getParentReferralCode() || undefined;
-    
+    // Last step before Stripe: log in, create an account, or carry on as a guest.
+    const contact = { parentEmail: parentEmail.trim(), childName: childName.trim(), parentName: parentName.trim() };
+    if (session?.configured && !session.user && !isGuest) {
+      goToLoginBeforePaying(contact);
+      return;
+    }
+
+    if (isGuest && !session?.user) rememberGuestEmail(contact.parentEmail);
+
     // Go directly to Stripe checkout
     setIsLoading(true);
     setPaymentStatus('pending');
     
     try {
-      const promoCode = CartManager.getPromoCode();
-      const discountedCartItems = parentReferralCode
-        ? cart.map(item => ({
-            ...item,
-            price: item.price,
-            weekLabel: item.label,
-          }))
-        : cart.map(item => {
-        // DOLLAR: $1 per week
-        if (promoCode === 'DOLLAR') {
-          return {
-            ...item,
-            price: 1,
-            weekLabel: item.label,
-          };
-        }
-        // EARLYBIRD: only full payment items
-        if (promoCode === 'EARLYBIRD' && item.paymentType === 'full') {
-          const discount = CartManager.getDiscount();
-          const discountedPrice = item.price * (1 - discount);
-          return {
-            ...item,
-            price: discountedPrice,
-            weekLabel: item.label,
-          };
-        }
-        // EXTRA: 50% off Aug 10–14 and Aug 24–28 weeks only
-        if (promoCode === 'EXTRA' && CartManager.isExtraEligibleWeek(item.weekId)) {
-          return {
-            ...item,
-            price: item.price * 0.5,
-            weekLabel: item.label,
-          };
-        }
-        return {
-          ...item,
-          price: item.price,
-          weekLabel: item.label,
-        };
-      });
-      
+      // Only which weeks and how they're paid: the server works out the price.
       const response = await apiRequest('POST', '/api/create-checkout-session', {
-        cartItems: discountedCartItems,
-        promoCode: CartManager.getPromoCode(),
-        parentEmail: parentEmail.trim(),
-        childName: childName.trim(),
-        parentName: parentName.trim() || undefined,
-        locationName: locationData[currentLocation].name,
-        referralName,
-        referralCode: parentReferralCode,
+        cartItems: cart.map(({ weekId, paymentType }) => ({ weekId, paymentType })),
+        code: CartManager.priced().problem ? undefined : CartManager.getAppliedCodeDisplay() || undefined,
+        parentEmail: contact.parentEmail,
+        childName: contact.childName,
+        parentName: contact.parentName || undefined,
+        guest: isGuest && !session?.user ? true : undefined,
       });
       
       const data = await response.json();
@@ -713,15 +567,47 @@ export default function Register() {
       }
     } catch (error) {
       setPaymentStatus('none');
+      // Logged out since the page loaded.
+      if (error instanceof Error && error.message.includes('AUTH_REQUIRED')) {
+        goToLoginBeforePaying(contact);
+        return;
+      }
       toast({
         title: "Payment Error",
-        description: error instanceof Error ? error.message : "Failed to create checkout session",
+        description: serverMessage(error),
         variant: "destructive",
       });
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Registering starts with signing in, or choosing to carry on as a guest.
+  // While weeks are unannounced the page is only information, so it stays open.
+  useEffect(() => {
+    if (!session?.configured || session.user || isGuest) return;
+    if (!WEEKS_ANNOUNCED && !session.preview) return;
+    const here = window.location.pathname + window.location.search + window.location.hash;
+    window.location.replace(`/login?next=${encodeURIComponent(here)}`);
+  }, [session, isGuest]);
+
+  // Back from logging in: restore the details and carry on to payment.
+  useEffect(() => {
+    const details = takeResumeDetails();
+    if (!details) return;
+    setParentEmail(details.parentEmail);
+    setChildName(details.childName);
+    setParentName(details.parentName);
+    setShowForm(true);
+    setFormSubmitted(true);
+    setIsResuming(true);
+  }, []);
+  useEffect(() => {
+    if (!isResuming || !(session?.user || isGuest) || !formSubmitted || cart.length === 0) return;
+    setIsResuming(false);
+    void proceedToPayment();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isResuming, isGuest, session, formSubmitted, cart]);
 
   const startPaymentMonitoring = (sessionId: string) => {
     let checkCount = 0;
@@ -798,10 +684,12 @@ export default function Register() {
   };
 
 
+  const scrollToForm = () => document.getElementById('registration-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   const cartItems = CartManager.getCartItems();
   const cartSubtotal = CartManager.getCartSubtotal();
   const discountAmount = CartManager.getDiscountAmount();
-  const cartTotal = CartManager.getCartTotal();
+  const cartTotal = FREE_CHECKOUT ? 0 : CartManager.getCartTotal();
   const hasDiscount = discountAmount > 0;
 
   const registrationFormBaseUrl = locationData[currentLocation].formUrl;
@@ -943,21 +831,21 @@ export default function Register() {
         )}
 
         {/* Payment Options Explanation */}
-        <Panel className="p-6 mb-12 w-full max-w-3xl lg:max-w-none">
-          <h2 className="text-xl font-black mb-4 text-center lg:text-left text-brand">Payment Options</h2>
-          <div className="space-y-3 text-ink/85">
-            <div className="flex items-start space-x-3">
+        <Panel className="mb-14 w-full max-w-3xl p-6 sm:p-8 lg:mb-20 lg:max-w-none">
+          <h2 className="mb-6 text-2xl font-black text-brand">Payment Options</h2>
+          <div className="grid gap-6 text-ink/85 lg:grid-cols-2 lg:gap-12">
+            <div className="flex items-start gap-4">
               <CreditCard className="w-5 h-5 text-brand shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">Pay in Full (${locationData[currentLocation].pricing.full}/week)</p>
-                <p className="text-sm text-ink/75">Complete payment today, with no additional fees or invoices.</p>
+                <p className="font-semibold">Pay in Full ({locationData[currentLocation].pricing.fullText}/week)</p>
+                <p className="mt-1 text-base text-ink/75">Complete payment today, with no additional fees or invoices.</p>
               </div>
             </div>
-            <div className="flex items-start space-x-3">
+            <div className="flex items-start gap-4">
               <FileText className="w-5 h-5 text-brand-second shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">Pay Deposit (${locationData[currentLocation].pricing.deposit}/week)</p>
-                <p className="text-sm text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining ${locationData[currentLocation].pricing.full - locationData[currentLocation].pricing.deposit} prior to the start of the program.</p>
+                <p className="mt-1 text-base text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {locationData[currentLocation].pricing.restText} prior to the start of the program.</p>
               </div>
             </div>
           </div>
@@ -965,11 +853,11 @@ export default function Register() {
         
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
-          <div className="lg:col-span-2 space-y-8 lg:space-y-12 w-full">
+          <div className="lg:col-span-2 space-y-14 lg:space-y-20 w-full">
             {/* Step 1: Choose Weeks */}
             <section className="w-full">
-              <h2 className="display text-2xl lg:text-3xl mb-4 text-brand text-center lg:text-left">Step 1: Choose Your Week(s)</h2>
-              <p className="text-ink/85 mb-6 text-center lg:text-left">Select your preferred weeks and payment option.</p>
+              <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
+              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -981,17 +869,17 @@ export default function Register() {
                   // its capacity — that check comes first.
                   const weekStatus = getWeekStatus(week.id);
                   const isClosed = weekStatus !== 'upcoming';
-                  const isFull = !isClosed && FULL_WEEK_IDS.includes(week.id);
+                  const isFull = !isClosed && week.status === 'full';
                   return (
                   <div key={week.id} id={`week-${week.id}`} className="min-w-0 scroll-mt-28">
                   <InteractiveCard variants={riseItem}>
                   <Panel
-                    className={`p-6 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} `}
+                    className={`p-6 sm:p-8 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} `}
                     aria-disabled={isClosed || undefined}
                   >
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
+                    <div className="mb-6">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <h3 className={`text-xl font-bold ${isClosed ? 'text-ink/75' : 'text-brand'}`}>Week {number}: <span className="font-normal">{week.label}</span></h3>
                           {isClosed && (
                             <span className="px-2.5 py-1 text-sm font-bold bg-mist text-ink/75 border border-line rounded-full">
@@ -1004,20 +892,18 @@ export default function Register() {
                             </span>
                           )}
                         </div>
-                        {week.venue && (
                           <div className="mt-2">
-                            <span className="text-sm text-ink/75 flex items-center gap-2">
-                              <MapPin className="w-4 h-4" />
-                              {week.venue.name} - {week.venue.addressLine2}
+                            <span className="flex items-start gap-2 text-base text-ink/75">
+                              <MapPin className="mt-1 h-4 w-4 shrink-0" />
+                              {week.venue} - {week.address}
                             </span>
                           </div>
-                        )}
                       </div>
                     </div>
                     
                     {/* Payment Options */}
                     {isClosed ? (
-                      <div className="rounded-lg bg-mist p-5">
+                      <div className="rounded-lg bg-mist p-5 sm:p-6">
                         <p className="text-ink/75 font-semibold mb-1">
                           {weekStatus === 'in-progress'
                             ? 'This week is already in session'
@@ -1032,7 +918,7 @@ export default function Register() {
                         </p>
                       </div>
                     ) : isFull ? (
-                      <div className="rounded-lg bg-mist p-5">
+                      <div className="rounded-lg bg-mist p-5 sm:p-6">
                         <p className="text-ink font-semibold mb-1">This week is full</p>
                         <p className="text-ink/75 text-sm">
                           Email{' '}
@@ -1043,13 +929,13 @@ export default function Register() {
                         </p>
                       </div>
                     ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-mist rounded-lg p-5">
-                        <div className="flex justify-between items-center mb-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="bg-mist rounded-lg p-5 sm:p-6">
+                        <div className="mb-1 flex items-baseline justify-between">
                           <span className="font-semibold text-ink">Full Payment</span>
-                          <span className="text-xl font-bold text-ink">${week.price}</span>
+                          <span className="text-2xl font-bold text-ink">${week.price}</span>
                         </div>
-                        <p className="text-sm text-ink/75 mb-3">Pay today, no additional fees</p>
+                        <p className="text-base text-ink/75 mb-5">Pay today, no additional fees</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
@@ -1068,12 +954,12 @@ export default function Register() {
                         />
                       </div>
                       
-                      <div className="bg-mist rounded-lg p-5">
-                        <div className="flex justify-between items-center mb-2">
+                      <div className="bg-mist rounded-lg p-5 sm:p-6">
+                        <div className="mb-1 flex items-baseline justify-between">
                           <span className="font-semibold text-ink">Deposit</span>
-                          <span className="text-xl font-bold text-ink">$150</span>
+                          <span className="text-2xl font-bold text-ink">${DEPOSIT_DOLLARS}</span>
                         </div>
-                        <p className="text-sm text-ink/75 mb-3">${week.price - 150} remaining via invoice</p>
+                        <p className="text-base text-ink/75 mb-5">${week.price - DEPOSIT_DOLLARS} remaining via invoice</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
                           disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
@@ -1104,13 +990,14 @@ export default function Register() {
             {/* Step 2: Registration Form - Only show after weeks are selected */}
             {showForm && (
               <motion.section
-                className="w-full scroll-mt-36"
+                id="registration-form"
+                className="w-full scroll-mt-28"
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
               >
                 <motion.h2
-                  className="display text-2xl lg:text-3xl mb-6 text-brand text-center lg:text-left"
+                  className="display text-2xl lg:text-3xl mb-8 text-brand"
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
@@ -1118,33 +1005,62 @@ export default function Register() {
                   Step 2: Complete Registration Form
                 </motion.h2>
 
-                {/* Form Submission Status */}
-                <Panel className={`p-4 mb-2 ${formSubmitted ? 'bg-emerald-50 border-emerald-200' : 'bg-mist border-line'}`}>
-                  <div className="flex items-center space-x-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${formSubmitted ? 'bg-emerald-50' : 'bg-mist'}`}>
-                      {formSubmitted ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-800" />
-                      ) : (
-                        <FileText className="w-5 h-5 text-brand" />
-                      )}
-                    </div>
-                    <div className="flex-1">
-                      {formSubmitted ? (
-                        <>
-                          <p className="font-semibold text-emerald-800">Form Submitted Successfully!</p>
-                          <p className="text-sm text-emerald-800">You can now proceed to checkout</p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-brand font-semibold">Waiting for Form Submission</p>
-                          <p className="text-brand text-sm">Complete the form below to unlock checkout</p>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </Panel>
+                {formSubmitted && (
+                  <Panel className={`px-6 pb-4 pt-6 sm:px-8 sm:pb-5 sm:pt-8 ${useGoogleForm ? 'mb-6' : ''}`}>
+                    <p role="status" className="flex items-center gap-3 text-xl font-black text-brand">
+                      <CheckCircle2 className="h-6 w-6 shrink-0 text-brand-third" aria-hidden /> Form submitted
+                    </p>
+                    {parentEmail.trim() && childName.trim() ? (
+                      <>
+                        <dl className="mt-6 border-t border-line">
+                          {[
+                            ['Student', childName],
+                            ['Email', session?.user?.email ?? parentEmail],
+                            ...cartItems.map((item) => [item.label, `$${item.price} ${item.paymentType === 'deposit' ? 'deposit' : 'in full'}`]),
+                            ...(cartItems.length > 1 || hasDiscount || FREE_CHECKOUT ? [['Total', `$${cartTotal.toFixed(2)}`]] : []),
+                          ].map(([label, value], i) => (
+                            <div key={i} className="flex flex-wrap justify-between gap-x-6 border-b border-line py-4">
+                              <dt>{label}</dt>
+                              <dd className="min-w-0 break-words font-bold">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        {cartItems.length > 0 && (
+                          <BrandButton className="mt-8 !hidden w-full lg:!inline-flex" onClick={() => proceedToPayment()} disabled={isLoading} data-testid="button-checkout-form">
+                            {isLoading ? 'Opening checkout…' : 'Proceed to Checkout'}
+                          </BrandButton>
+                        )}
+                        <button type="button" onClick={() => setShowContactModal(true)} className="mx-auto mt-2 block px-4 py-2 font-bold text-brand">
+                          Edit info
+                        </button>
+                      </>
+                    ) : (
+                      <BrandButton className="mt-6 w-full" onClick={() => setShowContactModal(true)}>Enter Contact Info to Checkout</BrandButton>
+                    )}
+                  </Panel>
+                )}
 
-                <Panel className="-mx-6 rounded-none border-x-0 py-6 sm:mx-0 sm:rounded-lg sm:border-x sm:p-6">
+                {(useGoogleForm || !formSubmitted) && <Panel className="-mx-6 rounded-none border-x-0 py-6 sm:mx-0 sm:rounded-lg sm:border-x sm:p-8">
+                  {!useGoogleForm && !formSubmitted && (
+                    <div className="px-6 sm:px-0">
+                      <RegistrationForm
+                        key={currentLocation}
+                        location={currentLocation}
+                        cart={cart}
+                        parent={{ email: session?.user?.email ?? "", name: session?.user?.name ?? "" }}
+                        onUseGoogle={showGoogleForm}
+                        onDone={(contact) => {
+                          setParentEmail(contact.parentEmail);
+                          setChildName(contact.childName);
+                          setParentName(contact.parentName);
+                          setFormSubmitted(true);
+                          setTimeout(() => scrollToForm(), 100);
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {useGoogleForm && <>
                   <p className="text-ink/85 mb-4 px-6 sm:px-0">Fill out the form below. After you submit, a popup will appear to confirm your details before checkout.</p>
                   <div className="overflow-hidden border-y border-line bg-mist sm:rounded-lg sm:border-x">
                     {registrationIframeSrc ? (
@@ -1167,35 +1083,13 @@ export default function Register() {
                       </>
                     ) : (
                       <div className="rounded bg-amber-50 border border-amber-300 p-4 text-sm text-amber-800">
-                        <p className="font-semibold text-amber-800 mb-2">
-                          {currentLocation === "wayland"
-                            ? "Wayland form URL not set"
-                            : "Registration form URL not set"}
-                        </p>
-                        {currentLocation === "wayland" ? (
-                          <>
-                            <p className="mb-2">
-                              Add your Wayland Google Form embed link to{' '}
-                              <code className="text-ink/85 bg-mist-deep px-1 rounded">client/src/lib/registration-form-urls.ts</code>{' '}
-                              (<code className="text-ink/85 bg-mist-deep px-1 rounded">WAYLAND_FORM_EMBED_HARDCODE</code>) or set{' '}
-                              <code className="text-ink/85 bg-mist-deep px-1 rounded">VITE_WAYLAND_FORM_EMBED_URL</code> in the environment, then redeploy.
-                            </p>
-                            <p className="text-ink/75">
-                              Use the form’s <code className="text-ink/85">/e/…/viewform?embedded=true</code> URL. On the server, publish that form’s response sheet and set{' '}
-                              <code className="text-ink/85">GOOGLE_SHEET_CSV_URL_WAYLAND</code>.
-                            </p>
-                          </>
-                        ) : (
-                          <p className="text-ink/75">
-                            Set <code className="text-ink/85">formUrl</code> for this location in{' '}
-                            <code className="text-ink/85">LocationContext.tsx</code> / registration config.
-                          </p>
-                        )}
+                        <p className="font-semibold">The registration form isn't set up for this location yet. Please email theacappellaworkshop@gmail.com.</p>
                       </div>
                     )}
                   </div>
+                  </>}
 
-                  {!formSubmitted && (
+                  {useGoogleForm && !formSubmitted && (
                     <p className="text-center text-ink/70 text-sm mt-3 px-6 sm:px-0">
                       Already submitted the form but it wasn't detected?{' '}
                       <button
@@ -1210,43 +1104,7 @@ export default function Register() {
                       </button>
                     </p>
                   )}
-
-                  {formSubmitted && cartItems.length > 0 && (
-                    <div className="mt-4 px-6 pt-2 sm:px-0">
-                      {parentEmail.trim() && childName.trim() ? (
-                        <>
-                          <div className="mb-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
-                            <p className="text-emerald-800 font-medium text-sm mb-1">Ready to checkout</p>
-                            <p className="text-ink/85 text-sm">{childName} ({parentEmail})</p>
-                            <button
-                              onClick={() => setShowContactModal(true)}
-                              className="text-sm text-brand underline mt-1"
-                            >
-                              Edit info
-                            </button>
-                          </div>
-                          <Button
-                            className="w-full border-0 rounded-lg py-4 text-lg font-semibold text-white bg-emerald-700 hover:bg-emerald-800"
-                            onClick={() => proceedToPayment()}
-                            disabled={isLoading}
-                            data-testid="button-checkout-form"
-                          >
-                            {isLoading ? (
-                              <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Processing…</span>
-                            ) : `Proceed to Checkout · $${cartTotal.toFixed(2)}`}
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          className="w-full border-0 rounded-lg py-4 text-lg font-semibold text-white bg-brand hover:bg-brand-deep"
-                          onClick={() => setShowContactModal(true)}
-                        >
-                          Enter Contact Info to Checkout
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </Panel>
+                </Panel>}
               </motion.section>
             )}
           </div>
@@ -1254,10 +1112,10 @@ export default function Register() {
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
             <Panel className="p-6 sticky top-28">
-              <h3 className="text-2xl font-black mb-6 text-brand">Your Cart</h3>
-              <div className="space-y-3 mb-6">
+              <h3 className="mb-5 text-2xl font-black text-brand">Your Cart</h3>
+              <div className="mb-6 border-t border-line">
                 {cartItems.length === 0 ? (
-                  <p className="text-ink/75">No weeks selected</p>
+                  <p className="pt-5 text-ink/75">No weeks selected</p>
                 ) : (
                   <AnimatePresence initial={false}>
                   {cartItems.map(item => (
@@ -1268,34 +1126,18 @@ export default function Register() {
                       initial="hidden"
                       animate="show"
                       exit="exit"
-                      className="flex justify-between items-center text-sm bg-mist rounded-lg p-3 border border-line overflow-hidden"
+                      className="flex items-start justify-between gap-3 overflow-hidden border-b border-line py-4"
                     >
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-ink/85 text-base font-medium">{item.label}</span>
-                          {item.location && (
-                            <span className="text-sm px-2 py-1 rounded bg-white text-brand-second border border-line">
-                              {item.location}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm px-2 py-1 rounded bg-white text-ink/75">
-                            {item.paymentType === 'deposit' ? 'Deposit' : 'Full Payment'}
-                          </span>
-                          <span className="text-ink/85 font-medium">${item.price}</span>
-                        </div>
-                        {false && item.studentName && (
-                          <div className="text-sm text-emerald-800 mt-1">
-                            {item.studentName}
-                          </div>
-                        )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">{item.label}</p>
+                        <p className="text-base text-ink/75">{item.location ? `${item.location}, ` : ''}{item.paymentType === 'deposit' ? 'deposit' : 'full payment'}</p>
                       </div>
+                      <span className="font-bold tabular-nums">${item.price}</span>
                       <motion.button
                         whileTap={{ scale: 0.85 }}
                         onClick={() => removeWeekFromCart(item.weekId)}
-                        className="ml-3 p-1 text-red-700 hover:bg-red-100 rounded transition-colors"
-                        title="Remove from cart"
+                        className="-mr-1.5 rounded p-1.5 text-ink/70 transition-colors hover:bg-mist hover:text-red-700"
+                        aria-label={`Remove ${item.label}`}
                       >
                         <X size={16} />
                       </motion.button>
@@ -1310,25 +1152,9 @@ export default function Register() {
                 <div className="mb-6 space-y-4">
                   {!formSubmitted ? (
                     <p className="text-ink/75 text-sm">
-                      Complete the registration form above. A popup will appear to confirm your info.
+                      {useGoogleForm ? 'Complete the registration form above. A popup will appear to confirm your info.' : 'Complete the registration form to continue.'}
                     </p>
-                  ) : parentEmail.trim() && childName.trim() ? (
-                    <div className="space-y-3">
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-1">
-                        <p className="text-emerald-800 font-medium text-sm">Ready to checkout</p>
-                        {parentName && <p className="text-ink/85 text-sm">Parent: {parentName}</p>}
-                        <p className="text-ink/85 text-sm">Email: {parentEmail}</p>
-                        <p className="text-ink/85 text-sm">Student: {childName}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowContactModal(true)}
-                        className="w-full py-2 px-4 border border-line rounded text-ink/75 hover:bg-mist-deep text-sm transition-colors"
-                      >
-                        Edit info
-                      </button>
-                    </div>
-                  ) : (
+                  ) : parentEmail.trim() && childName.trim() ? null : (
                     <div className="space-y-3">
                       <div className="bg-amber-50 border border-amber-300 rounded-lg p-3">
                         <p className="text-amber-800 text-sm font-medium">Contact info needed</p>
@@ -1356,7 +1182,7 @@ export default function Register() {
                 </div>
               )}
               
-              <div className="border-t border-line pt-4">
+              <div>
                 {hasDiscount && (
                   <div className="space-y-2 mb-4 text-sm">
                     <div className="flex justify-between text-ink/85">
@@ -1369,13 +1195,13 @@ export default function Register() {
                     </div>
                   </div>
                 )}
-                <div className="flex justify-between text-lg font-semibold mb-2">
+                <div className="mb-1 flex justify-between text-xl font-bold">
                   <span className="text-ink">Total:</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="text-ink/70 text-sm mb-4">* 3.6% processing fee will be added at checkout</p>
-                <div className="bg-mist border border-line rounded-lg p-3 mb-4">
-                  <p className="text-ink/75 text-sm text-center">
+                <p className="mb-6 text-sm text-ink/75">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
+                <div className="mb-6">
+                  <p className="text-sm text-ink/75">
                     Want to avoid fees? Pay via Zelle or check — email us at{' '}
                     <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand hover:underline">
                       theacappellaworkshop@gmail.com
@@ -1390,7 +1216,7 @@ export default function Register() {
                         setShowForm(true);
                         // Auto scroll to the registration form
                         setTimeout(() => {
-                          const formSection = document.querySelector('section:has(iframe)');
+                          const formSection = document.getElementById('registration-form');
                           if (formSection) {
                             formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
                           }
@@ -1406,7 +1232,7 @@ export default function Register() {
                         !formSubmitted 
                           ? 'bg-slate-500 cursor-not-allowed' 
                           : (parentEmail.trim() && childName.trim())
-                            ? 'bg-emerald-700 hover:bg-emerald-800'
+                            ? 'bg-brand hover:bg-brand-deep'
                             : 'bg-brand hover:bg-brand-deep'
                       } text-white`}
                       onClick={() => {
@@ -1621,7 +1447,7 @@ export default function Register() {
                     className={`w-full border-0 rounded-lg py-3 font-semibold text-white ${
                       !formSubmitted || !parentEmail.trim() || !childName.trim()
                         ? 'bg-slate-500 cursor-not-allowed'
-                        : 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-brand hover:bg-brand-deep'
                     }`}
                     onClick={() => {
                       if (formSubmitted && parentEmail.trim() && childName.trim()) {
@@ -1658,7 +1484,7 @@ export default function Register() {
               setShowForm(true);
               // Auto scroll to the registration form
               setTimeout(() => {
-                const formSection = document.querySelector('section:has(iframe)');
+                const formSection = document.getElementById('registration-form');
                 if (formSection) {
                   formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
@@ -1676,7 +1502,7 @@ export default function Register() {
           <Button
             className={`w-full border-0 rounded-lg py-4 font-semibold text-lg text-white opacity-100 ${
               formSubmitted && parentEmail.trim() && childName.trim()
-                ? 'bg-emerald-700 hover:bg-emerald-800'
+                ? 'bg-brand hover:bg-brand-deep'
                 : 'bg-brand hover:bg-brand-deep'
             }`}
             onClick={() => {
@@ -1686,7 +1512,7 @@ export default function Register() {
                 setShowContactModal(true);
               } else {
                 // Not submitted yet — take them straight to the form.
-                const formSection = document.querySelector('section:has(iframe)');
+                const formSection = document.getElementById('registration-form');
                 if (formSection) {
                   formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
@@ -1845,7 +1671,7 @@ export default function Register() {
                       <span className="text-ink font-semibold">Total</span>
                       <span className="text-ink font-bold">${cartTotal.toFixed(2)}</span>
                     </div>
-                    <p className="text-ink/70 text-sm mt-2">* 3.6% processing fee added at checkout</p>
+                    <p className="text-ink/70 text-sm mt-2">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee added at checkout'}</p>
                   </div>
 
                   {/* Proceed Button */}
@@ -1853,7 +1679,7 @@ export default function Register() {
                     className={`w-full py-4 text-lg font-semibold rounded-lg transition-all ${
                       !parentEmail.trim() || !childName.trim()
                         ? 'bg-slate-500 cursor-not-allowed text-white'
-                        : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                        : 'bg-brand hover:bg-brand-deep text-white'
                     }`}
                     onClick={() => {
                       if (parentEmail.trim() && childName.trim()) {
@@ -1903,13 +1729,13 @@ export default function Register() {
                 </h2>
                 <p className="text-ink/75 text-sm mt-2">
                   Your deposit is now a full payment and{' '}
-                  <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars} off</span>{' '}
+                  <span className="font-semibold text-emerald-800">${pendingDiscountCode.saves} off</span>{' '}
                   has been applied with code{' '}
-                  <span className="font-semibold text-ink">{pendingDiscountCode.displayCode}</span>.
+                  <span className="font-semibold text-ink">{pendingDiscountCode.code.code}</span>.
                 </p>
                 <Button
                   onClick={handleGoToPaymentAfterSwitch}
-                  className="w-full mt-5 py-4 text-lg font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white"
+                  className="w-full mt-5 py-4 text-lg font-semibold rounded-lg bg-brand hover:bg-brand-deep text-white"
                 >
                   Go to payment
                 </Button>
@@ -1926,8 +1752,8 @@ export default function Register() {
                     </h2>
                     <p className="text-ink/75 text-sm mt-1">
                       Code{' '}
-                      <span className="font-semibold text-ink">{pendingDiscountCode.displayCode}</span>{' '}
-                      gives <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars} off</span>,
+                      <span className="font-semibold text-ink">{pendingDiscountCode.code.code}</span>{' '}
+                      gives <span className="font-semibold text-emerald-800">${pendingDiscountCode.saves} off</span>,
                       but the discount only applies to the final (full) payment — not deposits.
                     </p>
                   </div>
@@ -1943,7 +1769,7 @@ export default function Register() {
                 <div className="p-3 rounded-lg bg-mist border border-line mb-4">
                   <p className="text-ink/85 text-sm">
                     Switch your deposit to the full payment now to use this code and save{' '}
-                    <span className="font-semibold text-emerald-800">${pendingDiscountCode.discountDollars}</span>.
+                    <span className="font-semibold text-emerald-800">${pendingDiscountCode.saves}</span>.
                   </p>
                 </div>
 
@@ -1956,9 +1782,9 @@ export default function Register() {
                   </Button>
                   <Button
                     onClick={handleConfirmSwitchToFull}
-                    className="flex-1 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
+                    className="flex-1 py-3 rounded-lg bg-brand hover:bg-brand-deep text-white font-semibold"
                   >
-                    Switch &amp; save ${pendingDiscountCode.discountDollars}
+                    Switch &amp; save ${pendingDiscountCode.saves}
                   </Button>
                 </div>
               </div>

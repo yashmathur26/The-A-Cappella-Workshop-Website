@@ -1,9 +1,14 @@
 import "./env";
+import { setDevSeason } from "@shared/site-settings";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { recordProblem } from "./site-problems";
+import { signedInEmail } from "./admin-routes";
 
 const app = express();
+
+setDevSeason(process.env.NODE_ENV === "development");
 
 // Webhook must be registered BEFORE express.json() to get raw body
 import Stripe from "stripe";
@@ -54,11 +59,14 @@ if (stripe) {
             `💰 Payment succeeded: session ${session.id}, status: ${session.payment_status}`,
           );
 
-          if (session.payment_status === 'paid') {
+          // A code can bring the total to $0, which completes without a payment.
+          if (session.payment_status === 'paid' || session.payment_status === 'no_payment_required') {
             try {
               const { storage } = await import("./storage");
               const { sendRegistrationConfirmationEmail } = await import("./brevo");
-              const { lookupReferralCode } = await import("@shared/referral-codes");
+              const { freshSettings, promoCodes } = await import("./site-settings");
+              const { getWeekFullPriceCents } = await import("./balance");
+              await freshSettings();
 
               const parentEmail =
                 session.customer_details?.email || session.metadata?.parentEmail || '';
@@ -125,10 +133,8 @@ if (stripe) {
                   session.metadata?.referralName ||
                   '';
 
-                const referralDefinition = appliedCode
-                  ? lookupReferralCode(appliedCode)
-                  : null;
-                if (referralDefinition) {
+                const referralDefinition = promoCodes().find((c) => c.code === appliedCode.toUpperCase());
+                if (referralDefinition?.maxUses) {
                   const recorded = await storage.recordReferralRedemptionOnPayment({
                     code: referralDefinition.code,
                     stripeCheckoutSessionId: session.id,
@@ -147,9 +153,10 @@ if (stripe) {
                 const totalCents = session.amount_total || 0;
                 const numItems = items.length;
                 const perItemCents = numItems > 0 ? Math.round(totalCents / numItems) : 0;
-                const fullPriceCents = 50000;
+                const prices: number[] = JSON.parse(session.metadata?.prices_json || '[]');
 
-                for (const item of items) {
+                for (const [i, item] of items.entries()) {
+                  const fullPriceCents = prices[i] ? Math.round(prices[i] * 100) : getWeekFullPriceCents(item.week_id);
                   const paymentType = item.payment_type || 'full';
                   const amountPaidCents = perItemCents;
                   const balanceDueCents =
@@ -204,9 +211,15 @@ if (stripe) {
               // Log error but still return 200 to Stripe
               // This prevents Stripe from retrying and causing 503 errors
               console.error('❌ Error processing checkout session:', error);
+              void recordProblem({ kind: "payment", message: "A payment went through in Stripe, but the website couldn't finish recording it.", detail: error instanceof Error ? error.message : String(error), page: "Stripe" });
               // Continue to return success to Stripe even if processing failed
               // You may want to implement a retry mechanism or queue for failed events
             }
+
+            // Update the parent's dashboard records. Separate from the block above
+            // so an error there can't skip it.
+            const { syncFromCheckout } = await import("./parent-sync");
+            await syncFromCheckout(stripe, session);
           }
         }
 
@@ -224,6 +237,8 @@ if (stripe) {
   console.warn("STRIPE_SECRET_KEY is not set; Stripe webhook endpoint is disabled.");
 }
 
+// Long lists of promo codes or staff.
+app.use("/api/admin/settings", express.json({ limit: "1mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
@@ -249,6 +264,11 @@ app.use((req, res, next) => {
 
   res.on("finish", () => {
     const duration = Date.now() - start;
+    if (res.statusCode >= 500 && path.startsWith("/api") && !path.startsWith("/api/visits")) {
+      const details = { kind: "server" as const, message: String(capturedJsonResponse?.message ?? "Something went wrong."), detail: `Error ${res.statusCode}`, page: `${req.method} ${path}`, browser: req.get("user-agent") };
+      const who = res.locals.parent?.email ? Promise.resolve(res.locals.parent.email) : signedInEmail(req, res).catch(() => undefined);
+      void who.then((email) => recordProblem({ ...details, email }));
+    }
     if (path.startsWith("/api")) {
       // Skip logging for visit tracking endpoints (too verbose)
       if (path === "/api/visits" || path === "/api/visits/stats") {
@@ -264,7 +284,9 @@ app.use((req, res, next) => {
       }
 
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
+      // Never log bodies that hold account, camper or medical details.
+      const isPrivate = /^\/api\/(auth|parent|admin)\//.test(path);
+      if (capturedJsonResponse && !isPrivate) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 

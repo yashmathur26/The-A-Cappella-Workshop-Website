@@ -1,6 +1,7 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CartManager } from "@/lib/cart";
+import { describeRule } from "@shared/promo";
 import { Tag, X } from "lucide-react";
 
 interface PromoReferralCodeFieldProps {
@@ -22,6 +23,8 @@ export function PromoReferralCodeField({
   isApplying = false,
   variant = "sidebar",
 }: PromoReferralCodeFieldProps) {
+  const applied = CartManager.getAppliedCode();
+  const problem = CartManager.getCartCount() ? CartManager.priced().problem : null;
   const isModal = variant === "modal";
   const inputClass = isModal
     ? "bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
@@ -57,7 +60,7 @@ export function PromoReferralCodeField({
           onKeyDown={handleKeyDown}
           disabled={isApplying}
         />
-        {CartManager.hasAppliedCode() ? (
+        {applied ? (
           <button
             type="button"
             onClick={onRemove}
@@ -80,16 +83,11 @@ export function PromoReferralCodeField({
         )}
       </div>
       {promoError && <p className="text-red-700 text-sm mt-1">{promoError}</p>}
-      {CartManager.getPromoCode() && (
-        <p className="text-emerald-800 text-sm mt-1">
-          Code &quot;{CartManager.getPromoCode()}&quot; applied!
-        </p>
-      )}
-      {CartManager.getParentReferralCode() && (
-        <p className="text-emerald-800 text-sm mt-1">
-          {CartManager.getReferralDiscountCents() > 0
-            ? `Code "${CartManager.getReferralCodeDisplay()}" applied — $${CartManager.getReferralDiscountCents() / 100} off!`
-            : `Referral from ${CartManager.getReferralCodeDisplay()} recorded!`}
+      {applied && (
+        <p className={`text-sm mt-1 ${problem ? "text-red-700" : "text-emerald-800"}`}>
+          {problem === "deposit" ? `Code "${applied.code}" only works on full payments, so it isn't taking anything off.`
+            : problem === "weeks" ? `Code "${applied.code}" doesn't work for the weeks in your cart.`
+            : `Code "${applied.code}" applied: ${describeRule(applied)}`}
         </p>
       )}
     </div>

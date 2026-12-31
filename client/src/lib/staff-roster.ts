@@ -11,6 +11,7 @@
 //   • Surnames come from `staff/names.json` (written by the sync from the
 //     uploaded filename), so a person's full name appears once they upload.
 
+import { settings, type StaffPerson, type StaffSetting } from "@shared/site-settings";
 import namesData from "../../../Website Pictures Lexington/staff/names.json";
 
 const FULL_NAMES = namesData as Record<string, string>;
@@ -38,9 +39,10 @@ export interface StaffMember {
   photo?: string;
 }
 
-export interface CampWeek {
+export interface StaffGroup {
   id: string;
-  number: number;
+  /** "Week 1", or whatever the admin page calls it. */
+  title: string;
   dates: string;
   venue: string;
   teachers: StaffMember[];
@@ -82,10 +84,10 @@ function p(key: string): StaffMember {
   };
 }
 
-export const ROSTER: CampWeek[] = [
+const ROSTER: StaffGroup[] = [
   {
     id: "lex-wk1",
-    number: 1,
+    title: "Week 1",
     dates: "July 27–31, 2026",
     venue: "Temple Emunah",
     teachers: [p("aman"), p("helene"), p("abigail")],
@@ -93,7 +95,7 @@ export const ROSTER: CampWeek[] = [
   },
   {
     id: "lex-wk2",
-    number: 2,
+    title: "Week 2",
     dates: "August 3–7, 2026",
     venue: "Follen Church",
     teachers: [p("soham"), p("vivian"), p("shriya")],
@@ -101,7 +103,7 @@ export const ROSTER: CampWeek[] = [
   },
   {
     id: "lex-wk3",
-    number: 3,
+    title: "Week 3",
     dates: "August 10–14, 2026",
     venue: "Temple Emunah",
     teachers: [p("amal"), p("niva")],
@@ -109,7 +111,7 @@ export const ROSTER: CampWeek[] = [
   },
   {
     id: "lex-wk4",
-    number: 4,
+    title: "Week 4",
     dates: "August 17–21, 2026",
     venue: "Temple Emunah",
     teachers: [p("julian"), p("anaya"), p("henry")],
@@ -117,13 +119,29 @@ export const ROSTER: CampWeek[] = [
   },
   {
     id: "lex-wk5",
-    number: 5,
+    title: "Week 5",
     dates: "August 24–28, 2026",
     venue: "Follen Church",
     teachers: [p("nishka"), p("will"), p("niva")],
     tas: [p("ella"), p("sofia"), p("elliot"), p("rowan"), p("izzi")],
   },
 ];
+
+/** The staff page as it came, for the admin page to start from. */
+export const DEFAULT_STAFF: StaffSetting = ROSTER.map(({ title, dates, venue, teachers, tas }) => {
+  const plain = (people: StaffMember[]) => people.map(({ key, name }) => ({ key, name }));
+  return { title, dates, venue, teachers: plain(teachers), tas: plain(tas) };
+});
+
+/** An uploaded picture, or the headshot that came with the website. */
+export const staffPhoto = (person: StaffPerson) => person.photo || (person.key ? PHOTOS[person.key] : undefined);
+
+/** Who to show on the site: the admin page's list, or the one above. */
+export function getRoster(): StaffGroup[] {
+  if (!settings.staff) return ROSTER;
+  const people = (list: StaffPerson[]) => list.map((x) => ({ key: x.key ?? x.photo ?? x.name, name: x.name, photo: staffPhoto(x) }));
+  return settings.staff.map((g, i) => ({ ...g, id: String(i), teachers: people(g.teachers), tas: people(g.tas) }));
+}
 
 /** Initials for the monogram fallback (only if an image is ever missing). */
 export function getInitials(name: string): string {

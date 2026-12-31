@@ -97,16 +97,21 @@ export function resolveSheetColumns(headerRow: string[]) {
  * other families' email/student name whenever submissions overlapped (Family B
  * submits while Family A is at checkout → Family A saw Family B's info).
  */
+/** Sheet times are Massachusetts clock times with no zone, so compare clock with clock. */
+export function isRecent(cell: string | undefined, maxAgeSec: number, now = new Date()): boolean {
+  const sent = Date.parse(`${(cell ?? "").trim()} UTC`);
+  const clock = Date.parse(`${now.toLocaleString("en-US", { timeZone: "America/New_York" })} UTC`);
+  return Number.isFinite(sent) && Math.abs(clock - sent) <= maxAgeSec * 1000;
+}
+
 export function pickResponseRow(
   rows: string[][],
   sessionId: string | undefined,
   sessionIdCol: number,
   registeredParentEmail: string | undefined,
   parentEmailCol: number,
-  // Kept for backwards-compat with callers; no longer used (timestamp filter
-  // caused false-negatives once Google's CSV cache started lagging).
-  _timestampCol: number = -1,
-  _maxAgeSec: number = 600,
+  timestampCol: number = -1,
+  maxAgeSec: number = 600,
 ): string[] | null {
   if (rows.length < 2) return null;
 
@@ -119,12 +124,14 @@ export function pickResponseRow(
     }
   }
 
-  // Next best: exact email match if the user entered an email on the site.
+  // Next best: exact email match if the user entered an email on the site, but
+  // only if just submitted. Otherwise anyone who knows a parent's email could
+  // look up their child's name.
   if (parentEmailCol >= 0 && registeredParentEmail?.trim()) {
     const want = registeredParentEmail.trim().toLowerCase();
     for (let r = rows.length - 1; r >= 1; r--) {
       const cell = (rows[r][parentEmailCol] ?? "").trim().toLowerCase();
-      if (cell === want) return rows[r];
+      if (cell === want) return isRecent(rows[r][timestampCol], maxAgeSec) ? rows[r] : null;
     }
   }
 

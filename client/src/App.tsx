@@ -1,5 +1,6 @@
-import { Switch, Route, useLocation } from "wouter";
-import { useEffect, useRef } from "react";
+import { Redirect, Switch, Route, useLocation } from "wouter";
+import { isShown } from "@shared/site-settings";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -16,8 +17,19 @@ import Gallery from "@/pages/gallery";
 import CampRegistration from "@/pages/camp-registration";
 import Staff from "@/pages/staff";
 import PayBalance from "@/pages/pay-balance";
+import FindSignup from "@/pages/find-signup";
+import FinishAccount from "@/pages/finish-account";
 import Status from "@/pages/status";
+import Login from "@/pages/login";
+import Dashboard from "@/pages/dashboard";
 import NotFound from "@/pages/not-found";
+import { useEditing } from "@/lib/edit-mode";
+import { useSession } from "@/lib/session";
+import { refresh as refreshEdits } from "@/lib/site-content";
+
+// Only admins ever load these.
+const Admin = lazy(() => import("@/pages/admin"));
+const SiteEditor = lazy(() => import("@/components/SiteEditor"));
 
 function LocationAwareHome({ location: routeLocation }: { location: 'lexington' | 'newton-wellesley' | 'wayland' }) {
   const { setLocation } = useLocationContext();
@@ -66,6 +78,8 @@ function LocationAwareRegistration({ location: routeLocation }: { location: 'lex
 
 function Router() {
   const [location] = useLocation();
+  const editing = useEditing();
+  const { data: session } = useSession();
   
   // Track visits automatically
   useVisitTracker();
@@ -73,17 +87,22 @@ function Router() {
   // Start each page at the top (registration handles its own #week links)
   useEffect(() => {
     if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
+    refreshEdits();
   }, [location]);
 
-  // Show footer on all pages except registration and pay-balance
+  // Show footer on all pages except registration, pay-balance and login
   const showFooter = !location.startsWith('/camp-registration') && 
                      !location.startsWith('/register') &&
-                     !location.startsWith('/pay-balance');
+                     !location.startsWith('/pay-balance') &&
+                     !location.startsWith('/login');
   
   return (
     <>
       <Navigation />
       <Switch>
+        {/* Locations camp isn't running go to the home page. */}
+        {!isShown("newton-wellesley") && <Route path={/^\/newton(\/.*)?$/}><Redirect to="/" replace /></Route>}
+        {!isShown("wayland") && <Route path={/^\/wayland(\/.*)?$/}><Redirect to="/" replace /></Route>}
         <Route path="/newton/camp-registration">
           <LocationAwareRegistration location="newton-wellesley" />
         </Route>
@@ -113,7 +132,12 @@ function Router() {
         <Route path="/camp-registration" component={CampRegistration} />
         <Route path="/register" component={CampRegistration} />
         <Route path="/pay-balance" component={PayBalance} />
+        <Route path="/find-signup" component={FindSignup} />
+        <Route path="/finish-account" component={FinishAccount} />
         <Route path="/success" component={Status} />
+        <Route path="/login" component={Login} />
+        <Route path="/dashboard" component={Dashboard} />
+        <Route path="/admin"><Suspense fallback={<div className="min-h-[70vh]" />}><Admin /></Suspense></Route>
         <Route component={NotFound} />
       </Switch>
       {showFooter && (
@@ -122,11 +146,19 @@ function Router() {
           {(location === '/' || location === '/newton' || location === '/wayland') && <VisitorStats />}
         </Footer>
       )}
+      {editing && session?.user?.isAdmin && location !== '/admin' && <Suspense fallback={null}><SiteEditor /></Suspense>}
     </>
   );
 }
 
 function App() {
+  // Weeks, prices and lists changed: draw everything again.
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const onChange = () => redraw((n) => n + 1);
+    window.addEventListener("settingsChanged", onChange);
+    return () => window.removeEventListener("settingsChanged", onChange);
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>
       <LocationProvider>

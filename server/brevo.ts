@@ -1,3 +1,5 @@
+import { emailPage, smallText, text } from "./email-layout";
+import { recordProblem } from "./site-problems";
 import axios from 'axios';
 import nodemailer from 'nodemailer';
 
@@ -80,6 +82,26 @@ export async function sendBrevoEmail({ to, templateId, params }: EmailParams): P
   }
 }
 
+/**
+ * How many more emails Brevo will send today. Its free plan allows 300 a day,
+ * shared by everything: these, and the sign-in codes Supabase sends through it.
+ * Brevo doesn't say when its day starts, so this trusts the lower of its two
+ * figures. Throws if Brevo can't be asked.
+ */
+export async function emailsLeftToday(): Promise<number> {
+  if (!API_KEY) throw new Error("BREVO_API_KEY is not set");
+  const get = async (path: string) => {
+    const r = await fetch(`${BREVO_API_URL}${path}`, { headers: { Accept: "application/json", "api-key": API_KEY }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`Brevo answered ${r.status}`);
+    return r.json() as Promise<any>;
+  };
+  const [account, today] = await Promise.all([get("/account"), get("/smtp/statistics/aggregatedReport?days=1")]);
+  const limit = Number(process.env.BREVO_DAILY_LIMIT) || 300;
+  const credits = (account.plan ?? []).filter((p: any) => p.type !== "sms" && p.creditsType === "sendLimit").map((p: any) => Number(p.credits) || 0);
+  const left = limit - (Number(today.requests) || 0);
+  return Math.max(0, Math.floor(credits.length ? Math.min(left, Math.max(...credits)) : left));
+}
+
 // Raw transactional email (inline subject + HTML). Uses the Brevo API (via
 // BREVO_API_KEY) as the primary transport; only falls back to Gmail SMTP if
 // Brevo isn't configured or fails. Returns false if nothing succeeds.
@@ -87,6 +109,7 @@ export async function sendRawEmail(
   to: string,
   subject: string,
   htmlContent: string,
+  { brevoOnly = false } = {},
 ): Promise<boolean> {
   const senderName = process.env.BREVO_SENDER_NAME || "The A Cappella Workshop";
   const senderEmail = resolveSenderEmail();
@@ -118,7 +141,7 @@ export async function sendRawEmail(
   }
 
   // 2) Gmail SMTP fallback (only if GMAIL_USER + GMAIL_APP_PASSWORD are set).
-  const gmail = getGmailTransport();
+  const gmail = brevoOnly ? null : getGmailTransport();
   if (gmail) {
     try {
       await gmail.sendMail({
@@ -137,6 +160,7 @@ export async function sendRawEmail(
   console.warn(
     "No email transport succeeded; set BREVO_API_KEY (preferred) or GMAIL_USER + GMAIL_APP_PASSWORD.",
   );
+  void recordProblem({ kind: "email", message: "The website couldn't send an email.", detail: `Subject: ${subject}`, email: to });
   return false;
 }
 
@@ -145,13 +169,12 @@ export async function sendBalanceVerificationCode(
   email: string,
   code: string,
 ): Promise<boolean> {
-  const html = `
-    <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0f172a">
-      <h2 style="margin:0 0 8px">Your verification code</h2>
-      <p style="color:#475569;margin:0 0 20px">Enter this code on the Pay Remaining Balance page to view your balance.</p>
-      <div style="font-size:34px;font-weight:700;letter-spacing:8px;background:#f1f5f9;border-radius:12px;padding:16px 0;text-align:center">${code}</div>
-      <p style="color:#94a3b8;font-size:13px;margin:20px 0 0">This code expires in 10 minutes. If you didn't request it, you can ignore this email.</p>
-    </div>`;
+  const html = emailPage(
+    text("Enter this code on the Pay Remaining Balance page:")
+      + `<p style="margin:0 0 24px;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:4px">${code}</p>`
+      + smallText("It works for 10 minutes. If you didn't ask for it, you can ignore this email."),
+    { preview: "It works for 10 minutes.", why: "You're getting this because someone entered this email on our website." },
+  );
   return sendRawEmail(
     email,
     `Your A Cappella Workshop code: ${code}`,

@@ -3,12 +3,14 @@ import { ChevronDown } from 'lucide-react';
 import { PageBanner } from '@/components/PageBanner';
 import { delay, useReveal } from '@/hooks/use-reveal';
 import { LOCATIONS_COMING_SOON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from '@/lib/season';
+import { settings } from '@shared/site-settings';
 import { useLocation } from '@/contexts/LocationContext';
 import bannerImg from '@gallery/home/cta.jpg';
 
 export default function FAQ() {
   const [openSection, setOpenSection] = useState<string | null>(null);
   const { currentLocation, locationData } = useLocation();
+  const { venues, weeks, pricing } = locationData[currentLocation];
 
   const getFAQSections = () => [
     {
@@ -32,26 +34,21 @@ export default function FAQ() {
             <h4 className="font-black text-brand">Location:</h4>
             {!WEEKS_ANNOUNCED ? (
               <p>{LOCATIONS_COMING_SOON}</p>
-            ) : currentLocation === 'lexington' ? (
-              <div className="space-y-3">
-                <div>
-                  <p className="font-bold">Temple Emunah</p>
-                  <p>9 Piper Rd, Lexington, MA 02421</p>
-                  <p>{WEEKS_COMING_SOON}</p>
-                </div>
-                <div>
-                  <p className="font-bold">Follen Church</p>
-                  <p>755 Massachusetts Avenue, Lexington, MA 02420</p>
-                  <p>{WEEKS_COMING_SOON}</p>
-                </div>
-              </div>
             ) : (
-              <p>{locationData[currentLocation].address}, {locationData[currentLocation].addressLine2}</p>
+              <div data-no-edit="" className="space-y-3">
+                {venues.map((venue) => (
+                  <div key={venue.name + venue.address}>
+                    <p className="font-bold">{venue.name}</p>
+                    <p>{venue.address}</p>
+                    <p>{venue.weeks.map((w) => w.label.replace(/, \d{4}$/, '')).join(', ')}</p>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
           <div>
             <h4 className="font-black text-brand">Dates:</h4>
-            <p>{WEEKS_COMING_SOON}</p>
+            {WEEKS_ANNOUNCED ? <ul data-no-edit="">{weeks.map((w) => <li key={w.id}>{w.label}</li>)}</ul> : <p>{WEEKS_COMING_SOON}</p>}
           </div>
           <div>
             <h4 className="font-black text-brand">Who:</h4>
@@ -59,7 +56,7 @@ export default function FAQ() {
           </div>
           <div>
             <h4 className="font-black text-brand">Price:</h4>
-            <p>${locationData[currentLocation].pricing.full} per week</p>
+            <p data-no-edit="">{pricing.fullText} per week</p>
           </div>
           <div>
             <h4 className="font-black text-brand">Drop-off & Pick-up:</h4>
@@ -100,14 +97,14 @@ export default function FAQ() {
         <div className="space-y-5">
           <div>
             <h4 className="font-black text-brand">Tuition:</h4>
-            <p>${locationData[currentLocation].pricing.full} per week.</p>
+            <p data-no-edit="">{pricing.fullText} per week.</p>
           </div>
           <div>
             <h4 className="font-black text-brand">Payment Options:</h4>
             <p>
               {currentLocation === 'lexington' ?
-                `You can choose to pay the full tuition amount upfront, or secure your spot with a $${locationData[currentLocation].pricing.deposit} non-refundable deposit and pay the remaining balance ($${locationData[currentLocation].pricing.full - locationData[currentLocation].pricing.deposit}) via invoice prior to the start of the program. To inquire about financial aid, please email us at theacappellaworkshop@gmail.com.` :
-                `You can choose to pay the full tuition amount upfront, or secure your spot with a $${locationData[currentLocation].pricing.deposit} non-refundable deposit and pay the remaining balance ($${locationData[currentLocation].pricing.full - locationData[currentLocation].pricing.deposit}) via invoice prior to the start of the program.`
+                `You can choose to pay the full tuition amount upfront, or secure your spot with a $${pricing.deposit} non-refundable deposit and pay the remaining balance (${pricing.restText}) via invoice prior to the start of the program. To inquire about financial aid, please email us at theacappellaworkshop@gmail.com.` :
+                `You can choose to pay the full tuition amount upfront, or secure your spot with a $${pricing.deposit} non-refundable deposit and pay the remaining balance (${pricing.restText}) via invoice prior to the start of the program.`
               }
             </p>
           </div>
@@ -137,7 +134,11 @@ export default function FAQ() {
     }
   ];
 
-  const FAQ_SECTIONS = getFAQSections();
+  // Questions added on the admin page follow the built-in ones.
+  const FAQ_SECTIONS = [
+    ...getFAQSections(),
+    ...settings.faq.map((q, i) => ({ id: `added-${i}`, title: q.question, content: <p data-no-edit="" className="whitespace-pre-line">{q.answer}</p> })),
+  ];
 
   useReveal([currentLocation]);
 

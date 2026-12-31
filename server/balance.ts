@@ -1,5 +1,10 @@
 import Stripe from "stripe";
 import { parse } from "csv-parse/sync";
+import { DEPOSIT_DOLLARS } from "@shared/promo";
+import { DEFAULT_CAMPS, findWeek, settings, weekLabel } from "@shared/site-settings";
+import { allFormLinks } from "./site-settings";
+import { IGNORED_SESSIONS } from "./ignored-sessions";
+import { testAmounts, testSessions } from "./test-checkout";
 import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels";
 
 // ---------------------------------------------------------------------------
@@ -18,7 +23,7 @@ import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels"
 // sources is never double-counted.
 // ---------------------------------------------------------------------------
 
-const DEPOSIT_CENTS = 15000; // Flat $150 deposit per week (all locations).
+const DEPOSIT_CENTS = DEPOSIT_DOLLARS * 100; // Flat $150 deposit per week (all locations).
 
 /**
  * Reduce a child's name to initials for public display, e.g. "Maya Nistala" → "M.N."
@@ -30,17 +35,22 @@ export function toInitials(name: string): string {
   return parts.map((p) => p[0].toUpperCase() + ".").join("");
 }
 
-/** Full tuition per week. Lexington + legacy weeks are $500; Newton/Wayland are $600. */
+/**
+ * A week's price, for payments that didn't record it. Card payments do (see
+ * prices_json), apart from those for the 2026 weeks, whose prices are fixed here
+ * so that editing one can't change what a family already owes.
+ */
 export function getWeekFullPriceCents(weekId: string): number {
-  if (weekId === "nw-wk2" || weekId === "way-wk1") return 60000;
-  return 50000;
+  const week = DEFAULT_CAMPS.weeks.find((w) => w.id === weekId) ?? findWeek(weekId);
+  return Math.round((week?.price ?? 500) * 100);
 }
 
-// Published CSV export of the tracker sheet (first tab, gid=914273778). Override
-// via env if the sheet ever moves.
-const TRACKER_SHEET_CSV_URL =
-  process.env.TRACKER_SHEET_CSV_URL?.trim() ||
-  "https://docs.google.com/spreadsheets/d/14ee96lzwrkmd_iskoMBjFR9aesHUfyeHeq3tC1WKjuQ/export?format=csv&gid=914273778";
+/** The tracker sheet's link from the admin page, as a CSV download and as a page to open. */
+export function sheetUrls(link: string): { csv: string; page: string } {
+  const id = link.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1];
+  const gid = link.match(/[?&#]gid=(\d+)/)?.[1] ?? "0";
+  return { csv: `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, page: `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` };
+}
 
 // Sheet date tokens (e.g. "August 3-7") → Lexington week ids.
 const SHEET_DATE_TO_WEEK: Record<string, string> = {
@@ -51,14 +61,20 @@ const SHEET_DATE_TO_WEEK: Record<string, string> = {
   "august 24-28": "lex-wk5",
 };
 
-function dateTokenToWeekId(token: string): string | null {
+/** `years` are the summers this sheet is for; dates on it have no year. */
+function dateTokenToWeekId(token: string, years: number[]): string | null {
   const norm = token
     .toLowerCase()
     .replace(/[–—]/g, "-") // en/em dash → hyphen
     .replace(/,.*$/, "") // drop any trailing ", 2026"
     .replace(/\s+/g, " ")
     .trim();
-  return SHEET_DATE_TO_WEEK[norm] ?? null;
+  if (years.includes(2026) && SHEET_DATE_TO_WEEK[norm]) return SHEET_DATE_TO_WEEK[norm];
+  // Weeks added on the admin page, newest first. The tracker sheet is Lexington's.
+  const plain = (label: string) => label.toLowerCase().replace(/–/g, "-").replace(/,.*$/, "");
+  return settings.camps.weeks
+    .filter((w) => w.location === "lexington" && years.includes(Number(w.start.slice(0, 4))) && [w, ...(w.oldDates ?? [])].some((dates) => plain(weekLabel(dates)) === norm))
+    .sort((a, b) => b.start.localeCompare(a.start))[0]?.id ?? null;
 }
 
 /**
@@ -101,6 +117,8 @@ export type HistoryItem = {
   fullPriceCents: number;
   amountPaidCents: number;
   status: "paid_in_full" | "deposit_paid";
+  /** When this week was first signed up for, if known. */
+  signedUpAt: string | null;
   /** Discount/promo code applied to this week's payment, if any. */
   discountCode?: string;
 };
@@ -118,6 +136,8 @@ export type BalanceResult = {
   /** Every week the parent has paid toward (full or deposit), for display. */
   history: HistoryItem[];
   totalPaidCents: number;
+  /** False if the tracker sheet couldn't be read fresh, so Zelle/check payments may be missing. */
+  sheetLoaded: boolean;
 };
 
 // Normalize a child's name for keying: drop apostrophes/periods, collapse inner
@@ -126,7 +146,7 @@ export type BalanceResult = {
 // strip punctuation that never distinguishes two real kids — NOT letters, so a
 // genuine typo like "Adela" vs "Adlea" still stays separate (and gets fixed at
 // the source) rather than risk merging real siblings.
-function normalizeChildName(name?: string): string {
+export function normalizeChildName(name?: string): string {
   return (name ?? "")
     .trim()
     .replace(/['’`.]/g, "")
@@ -163,7 +183,7 @@ function isSingleTransposition(a: string, b: string): boolean {
 // because siblings share a surname and would then look near-identical. Used only
 // to reconcile a manual sheet spelling against a real Stripe payment — never to
 // merge two independent Stripe payments — so real siblings are never combined.
-function namesLikelySame(a: string, b: string): boolean {
+export function namesLikelySame(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
   return isSingleTransposition(a, b);
@@ -193,7 +213,8 @@ async function getAllPaidSessions(stripe: Stripe): Promise<Stripe.Checkout.Sessi
     if (!resp.has_more || resp.data.length === 0) break;
     startingAfter = resp.data[resp.data.length - 1].id;
   }
-  return all.filter((s) => s.payment_status === "paid");
+  // A code can bring an order to $0, which Stripe completes without a payment.
+  return all.filter((s) => !IGNORED_SESSIONS.has(s.id) && (s.payment_status === "paid" || (s.payment_status === "no_payment_required" && s.status === "complete")));
 }
 
 // The actual cents charged for each non-fee line item, in the same order as the
@@ -269,20 +290,39 @@ type SheetRow = {
   weekIds: string[];
   payment: string; // normalized upper-case, e.g. "DEPOSIT PAID"
   studentName: string;
+  parentName: string;
   timestamp: string;
 };
 
-// Retained only as a fallback if a fetch fails — never used to skip a fresh fetch.
-let lastGoodSheet: SheetRow[] | null = null;
+/** Who signed up whom, from one payment or one row on the sheet. */
+export type SignupPerson = { child: string; parents: string[]; emails: string[] };
 
-async function getSheetRows(): Promise<SheetRow[]> {
+// Retained only as a fallback if a fetch fails — never used to skip a fresh fetch.
+const lastGood = new Map<string, SheetRow[]>();
+
+/** Every summer's tracker sheet, read together: a parent's balance covers all of them. */
+async function getSheetRows(): Promise<{ rows: SheetRow[]; loaded: boolean }> {
+  const sheets = new Map<string, number[]>();
+  for (const [year, { tracker }] of Object.entries(allFormLinks())) {
+    if (tracker) sheets.set(sheetUrls(tracker).csv, [...(sheets.get(sheetUrls(tracker).csv) ?? []), Number(year)]);
+  }
+  const all = await Promise.all(Array.from(sheets, ([csv, years]) => readSheet(csv, years)));
+  return { rows: all.flatMap((s) => s.rows), loaded: all.length > 0 && all.every((s) => s.loaded) };
+}
+
+/** For the admin page: what's wrong with a tracker sheet link, or null. */
+export async function trackerProblem(link: string): Promise<string | null> {
+  return (await readSheet(sheetUrls(link).csv, [])).loaded ? null
+    : 'The website can\'t read this sheet. Share it with "Anyone with the link", and copy the address of the tab with the sign-ups. It needs a "Student Name", "Email Address" and "Payment" column.';
+}
+
+async function readSheet(csv: string, years: number[]): Promise<{ rows: SheetRow[]; loaded: boolean }> {
   try {
     // Cache-buster: Google's published CSV is CDN-cached (~5 min); a fresh query
     // string forces the newest copy so newly-added rows appear right away.
     const bustedUrl =
-      TRACKER_SHEET_CSV_URL +
-      (TRACKER_SHEET_CSV_URL.includes("?") ? "&" : "?") +
-      "_cb=" +
+      csv +
+      "&_cb=" +
       Date.now();
     const resp = await fetch(bustedUrl, {
       redirect: "follow",
@@ -290,7 +330,7 @@ async function getSheetRows(): Promise<SheetRow[]> {
     });
     if (!resp.ok) {
       console.warn(`[balance] tracker sheet fetch failed: ${resp.status}`);
-      return lastGoodSheet ?? [];
+      return { rows: lastGood.get(csv) ?? [], loaded: false };
     }
     let text = await resp.text();
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // strip BOM
@@ -299,7 +339,7 @@ async function getSheetRows(): Promise<SheetRow[]> {
       relax_column_count: true,
       trim: true,
     }) as string[][];
-    if (rows.length < 2) return [];
+    if (!rows.length) return { rows: [], loaded: false };
 
     const header = rows[0].map((h) => String(h).toLowerCase().trim());
     const col = {
@@ -315,8 +355,12 @@ async function getSheetRows(): Promise<SheetRow[]> {
         (h) => h.includes("guardian email") || (h.includes("parent") && h.includes("email")),
       ),
       student: header.findIndex((h) => h.includes("student name")),
+      parentName: header.findIndex((h) => h.includes("guardian name") || h.includes("parent name")),
       timestamp: header.findIndex((h) => h.includes("timestamp")),
     };
+
+    // Google answers with a sign-in page, not an error, when a sheet is private.
+    if (col.payment < 0 || col.student < 0 || (col.email < 0 && col.parentEmail < 0)) return { rows: lastGood.get(csv) ?? [], loaded: false };
 
     const parsed: SheetRow[] = [];
     for (let i = 1; i < rows.length; i++) {
@@ -328,7 +372,7 @@ async function getSheetRows(): Promise<SheetRow[]> {
       const weekIds = col.dates >= 0
         ? (r[col.dates] ?? "")
             .split(",")
-            .map((t) => dateTokenToWeekId(t))
+            .map((t) => dateTokenToWeekId(t, years))
             .filter((w): w is string => !!w)
         : [];
       parsed.push({
@@ -336,15 +380,41 @@ async function getSheetRows(): Promise<SheetRow[]> {
         weekIds: Array.from(new Set(weekIds)),
         payment: col.payment >= 0 ? (r[col.payment] ?? "").trim().toUpperCase() : "",
         studentName: col.student >= 0 ? (r[col.student] ?? "").trim() : "",
+        parentName: col.parentName >= 0 ? (r[col.parentName] ?? "").trim() : "",
         timestamp: col.timestamp >= 0 ? (r[col.timestamp] ?? "").trim() : "",
       });
     }
-    lastGoodSheet = parsed;
-    return parsed;
+    lastGood.set(csv, parsed);
+    return { rows: parsed, loaded: true };
   } catch (err) {
     console.error("[balance] failed to load tracker sheet:", err);
-    return lastGoodSheet ?? [];
+    return { rows: lastGood.get(csv) ?? [], loaded: false };
   }
+}
+
+type BalanceSources = { sessions: Stripe.Checkout.Session[]; sheet: { rows: SheetRow[]; loaded: boolean } };
+
+export const loadSessions = async (stripe: Stripe) => [...(await getAllPaidSessions(stripe)), ...testSessions()];
+
+/** Every family on record, worked out exactly as their own balance page does it. */
+export async function computeEveryone(stripe: Stripe) {
+  const [sessions, sheet] = await Promise.all([loadSessions(stripe), getSheetRows()]);
+  const sources: BalanceSources = { sessions, sheet };
+  const emails = Array.from(new Set([...sessions.map(sessionEmail), ...sheet.rows.flatMap((r) => r.emails)])).filter(Boolean);
+  const results: BalanceResult[] = [];
+  const queue = [...emails];
+  // A few at a time, to stay well under Stripe's rate limit.
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let email = queue.shift(); email; email = queue.shift()) results.push(await computeOutstandingForEmail(stripe, email, sources));
+  }));
+  const people: SignupPerson[] = sheet.rows.map((r) => ({ child: r.studentName, parents: [r.parentName].filter(Boolean), emails: r.emails }));
+  for (const s of sessions) {
+    const md = s.metadata ?? {};
+    const parents = [md.parentName, s.customer_details?.name].filter((n): n is string => Boolean(n));
+    const children = new Set(safeParseArray(md.items_json).map((i) => String(i?.student_name || md.childName || "").trim()));
+    children.forEach((child) => people.push({ child, parents, emails: [sessionEmail(s)].filter(Boolean) }));
+  }
+  return { results, sheet, people };
 }
 
 /**
@@ -354,6 +424,8 @@ async function getSheetRows(): Promise<SheetRow[]> {
 export async function computeOutstandingForEmail(
   stripe: Stripe,
   rawEmail: string,
+  /** Already loaded, when looking up many families at once. */
+  sources?: BalanceSources,
 ): Promise<BalanceResult> {
   const email = rawEmail.trim().toLowerCase();
 
@@ -366,6 +438,7 @@ export async function computeOutstandingForEmail(
   const discountByKey = new Map<string, number>(); // regKey → discount cents applied
   const nameByKey = new Map<string, string>(); // regKey → child display name
   const weekByKey = new Map<string, string>(); // regKey → weekId
+  const priceByKey = new Map<string, number>(); // regKey → the week's price when they signed up
   const stripeKeys = new Set<string>(); // regKeys backed by a real Stripe payment
   let studentName = "";
   let signedUp: number | null = null;
@@ -378,13 +451,15 @@ export async function computeOutstandingForEmail(
   const addPaid = (key: string, cents: number) =>
     paidByKey.set(key, (paidByKey.get(key) ?? 0) + cents);
   // Record the display name / week for a key the first time we see it.
-  const noteReg = (key: string, name: string, weekId: string) => {
+  const signedByKey = new Map<string, number>();
+  const noteReg = (key: string, name: string, weekId: string, at: number) => {
+    if (Number.isFinite(at)) signedByKey.set(key, Math.min(at, signedByKey.get(key) ?? at));
     if (name && !nameByKey.has(key)) nameByKey.set(key, name);
     if (!weekByKey.has(key)) weekByKey.set(key, weekId);
   };
 
   // 1) Stripe — read the ACTUAL amount charged per week (reflects discounts) ---
-  const sessions = await getAllPaidSessions(stripe);
+  const sessions = sources?.sessions ?? (await loadSessions(stripe));
   for (const s of sessions) {
     if (sessionEmail(s) !== email) continue;
     sawStripe = true;
@@ -395,8 +470,9 @@ export async function computeOutstandingForEmail(
 
     // Actual per-line amounts (excludes the processing fee), in metadata order,
     // netted against any refund so refunded money is never counted as paid.
-    const grossAmounts = await getNonFeeLineAmounts(stripe, s.id);
-    const amounts = await refundAdjustedLineAmounts(stripe, s, grossAmounts);
+    const testOrder = testAmounts(s.id);
+    const grossAmounts = testOrder ?? (await getNonFeeLineAmounts(stripe, s.id));
+    const amounts = testOrder ?? (await refundAdjustedLineAmounts(stripe, s, grossAmounts));
 
     // Fully refunded (e.g. an accidental duplicate deposit you refunded): treat
     // the session as if it never happened so it can't inflate the amount paid or
@@ -412,7 +488,7 @@ export async function computeOutstandingForEmail(
         if (!wk) return;
         const name = (b.child_name || md.childName || "").trim();
         const key = regKey(name, wk);
-        noteReg(key, name, wk);
+        noteReg(key, name, wk, (s.created ?? NaN) * 1000);
         stripeKeys.add(key);
         settledKeys.add(key);
         addPaid(key, amounts[i] ?? (Number(b.balance_cents) || 0));
@@ -425,14 +501,16 @@ export async function computeOutstandingForEmail(
       // applies to one full-payment line; only attribute it when the order is a
       // single line so we can pin it exactly. Otherwise we leave it unknown and
       // trust the settled flag (never over-charge a discounted family).
+      const prices = safeParseArray(md.prices_json);
       const orderDiscountCents = parseInt(md.discountCents ?? "", 10) || 0;
       initialItems.forEach((it, i) => {
         const wk = it?.week_id;
         if (!wk) return;
         const name = (it.student_name || md.childName || "").trim();
         const key = regKey(name, wk);
-        noteReg(key, name, wk);
+        noteReg(key, name, wk, (s.created ?? NaN) * 1000);
         stripeKeys.add(key);
+        if (Number(prices[i]) > 0) priceByKey.set(key, Math.round(Number(prices[i]) * 100));
         const isDeposit = (it.payment_type ?? "full") === "deposit";
         const amt = amounts[i] ?? (isDeposit ? DEPOSIT_CENTS : getWeekFullPriceCents(wk));
         addPaid(key, amt);
@@ -467,7 +545,7 @@ export async function computeOutstandingForEmail(
     return exact;
   };
 
-  const sheetRows = await getSheetRows();
+  const { rows: sheetRows, loaded: sheetLoaded } = sources?.sheet ?? (await getSheetRows());
   for (const row of sheetRows) {
     if (!row.emails.includes(email)) continue;
     sawSheet = true;
@@ -479,7 +557,7 @@ export async function computeOutstandingForEmail(
     if (status === "full") {
       for (const wk of row.weekIds) {
         const key = resolveSheetKey(row.studentName, wk);
-        noteReg(key, row.studentName, wk);
+        noteReg(key, row.studentName, wk, ts);
         settledKeys.add(key);
         if (!paidByKey.has(key)) paidByKey.set(key, getWeekFullPriceCents(wk));
       }
@@ -489,7 +567,7 @@ export async function computeOutstandingForEmail(
       for (const wk of row.weekIds) {
         const key = resolveSheetKey(row.studentName, wk);
         if (!paidByKey.has(key) && !settledKeys.has(key)) {
-          noteReg(key, row.studentName, wk);
+          noteReg(key, row.studentName, wk, ts);
           paidByKey.set(key, DEPOSIT_CENTS);
           depositKeys.add(key);
         }
@@ -521,7 +599,7 @@ export async function computeOutstandingForEmail(
     // Discounted but amount unknown → trust settled, don't invent a balance.
     if (code && discountCents === 0 && settledKeys.has(key)) continue;
     const weekId = weekOf(key);
-    const fullPriceCents = getWeekFullPriceCents(weekId);
+    const fullPriceCents = priceByKey.get(key) ?? getWeekFullPriceCents(weekId);
     const owedCents = fullPriceCents - discountCents;
     const paidCents = Math.min(paidByKey.get(key) ?? 0, owedCents);
     const balanceDueCents = owedCents - paidCents;
@@ -545,7 +623,7 @@ export async function computeOutstandingForEmail(
   const history: HistoryItem[] = [];
   for (const key of Array.from(allKeys)) {
     const weekId = weekOf(key);
-    const fullPriceCents = getWeekFullPriceCents(weekId);
+    const fullPriceCents = priceByKey.get(key) ?? getWeekFullPriceCents(weekId);
     const code = codeByKey.get(key);
     history.push({
       id: key,
@@ -555,6 +633,7 @@ export async function computeOutstandingForEmail(
       locationName: getCampLocationName(weekId),
       fullPriceCents,
       amountPaidCents: paidByKey.get(key) ?? 0,
+      signedUpAt: signedByKey.has(key) ? new Date(signedByKey.get(key)!).toISOString() : null,
       // A registration still carrying an outstanding balance isn't paid in full,
       // even if a (short) balance payment marked it settled.
       status:
@@ -581,5 +660,6 @@ export async function computeOutstandingForEmail(
     hasBalance: items.length > 0,
     history,
     totalPaidCents,
+    sheetLoaded,
   };
 }

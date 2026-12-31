@@ -1,20 +1,39 @@
-/** The season the public pages advertise. */
-export const SEASON = "Summer 2027";
+import { applySettings, campYear, isRegistrationOpen, setDevSeason, type PublicSettings } from "@shared/site-settings";
+
+/** `npm run dev` uses last summer's weeks until registration is opened, so signing up can be tested. */
+setDevSeason(import.meta.env.DEV);
 
 /**
- * Are this season's weeks and venues published? While false, the site shows
- * "coming soon" in place of every week list, address and map, and registration
- * can't be started.
- *
- * To open registration:
- *  1. Add the new weeks in `LocationContext.tsx`, `camp-weeks.ts` and
- *     `shared/camp-week-labels.ts`, using NEW ids. Past payments are looked up
- *     by the 2026 ids, so don't reuse them. Check `server/balance.ts`, `cart.ts`
- *     (EXTRA_WEEK_IDS) and FULL_WEEK_IDS too.
- *  2. Point the registration forms at this season's Google Forms.
- *  3. Set this to true and update the venues and their dates (home and FAQ).
+ * `npm run dev` also makes checkout free (see server/test-checkout.ts), so the
+ * totals say so. Always false in the built site.
  */
-export const WEEKS_ANNOUNCED = false;
+export const FREE_CHECKOUT = import.meta.env.DEV;
+export const FREE_CHECKOUT_NOTE = "Free on this computer for testing. No card needed.";
 
-export const WEEKS_COMING_SOON = `${SEASON} weeks coming soon`;
-export const LOCATIONS_COMING_SOON = `${SEASON} locations coming soon`;
+// Set from the admin page's "Weeks & prices". Read these while drawing, not
+// once when a file loads: the saved settings arrive after that.
+/** The season the public pages advertise. */
+export let SEASON: string;
+/** Is registration open? While false, "coming soon" stands in for every week, address and map. */
+export let WEEKS_ANNOUNCED: boolean;
+export let WEEKS_COMING_SOON: string;
+export let LOCATIONS_COMING_SOON: string;
+/** False until the server has answered, so a cart isn't cleared on out-of-date weeks. */
+export let settingsReady = false;
+
+function update() {
+  SEASON = `Summer ${campYear()}`;
+  WEEKS_ANNOUNCED = isRegistrationOpen();
+  WEEKS_COMING_SOON = `${SEASON} weeks coming soon`;
+  LOCATIONS_COMING_SOON = `${SEASON} locations coming soon`;
+}
+update();
+
+/** Put new settings into use everywhere on the page. */
+export function putSettings(next: PublicSettings) {
+  applySettings(next);
+  settingsReady = true;
+  update();
+  window.dispatchEvent(new Event("settingsChanged"));
+  window.dispatchEvent(new Event("cartUpdated"));
+}

@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { Eyebrow } from '@/components/ui/eyebrow';
 import { delay, useReveal } from '@/hooks/use-reveal';
 import { useLocation } from '@/contexts/LocationContext';
-import { ROSTER } from '@/lib/staff-roster';
+import { getRoster } from '@/lib/staff-roster';
 import { getWeekStatus } from '@/lib/camp-weeks';
 import { LOCATIONS_COMING_SOON, SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from '@/lib/season';
 
@@ -16,23 +16,10 @@ import moment2 from "@gallery/home/m2.jpg";
 import moment3 from "@gallery/home/m3.jpg";
 import moment4 from "@gallery/home/m4.jpg";
 
-const VENUE_MAPS = [
-  {
-    name: 'Temple Emunah',
-    weeks: WEEKS_COMING_SOON,
-    mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2944.123456789!2d-71.2271715!3d42.4208445!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39da7cf60964d%3A0xb9185605b60e37d8!2sTemple%20Emunah!5e0!3m2!1sen!2sus!4v1692820800000!5m2!1sen!2sus',
-  },
-  {
-    name: 'Follen Church',
-    weeks: WEEKS_COMING_SOON,
-    mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d5889.806471077892!2d-71.20957172382262!3d42.4297945306929!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x89e39d9180f2a243%3A0xcb6c786189931c66!2sFollen%20Church!5e0!3m2!1sen!2sus!4v1768470391604!5m2!1sen!2sus',
-  },
-];
-
 function teaserFaces() {
   const seen = new Set<string>();
   const out: { key: string; name: string; photo?: string }[] = [];
-  for (const wk of ROSTER) {
+  for (const wk of getRoster()) {
     for (const p of [...wk.teachers, ...wk.tas]) {
       if (p.photo && !seen.has(p.key)) { seen.add(p.key); out.push(p); }
     }
@@ -42,6 +29,7 @@ function teaserFaces() {
 
 export default function Home() {
   const { currentLocation, locationData } = useLocation();
+  const { venues } = locationData[currentLocation];
   const isLex = currentLocation === 'lexington';
   const weeks = locationData[currentLocation].weeks;
 
@@ -196,12 +184,12 @@ export default function Home() {
             </p>
           </div>
         )}
-        {WEEKS_ANNOUNCED && <div className="self-start border-b border-line">
+        {WEEKS_ANNOUNCED && <div data-no-edit="" className="self-start border-b border-line">
           {orderedWeeks.map(({ week, number }, i) => {
             // Weeks that have already started are shown greyed out and are
             // not links — only remaining weeks route to registration.
             const status = getWeekStatus(week.id);
-            const isClosed = status !== 'upcoming';
+            const isClosed = status !== 'upcoming' || week.status === 'full';
 
             const body = (
               <>
@@ -212,11 +200,11 @@ export default function Home() {
                   <span className={`block text-xl font-bold leading-snug tabular-nums lg:text-2xl ${isClosed ? 'text-ink/65' : 'text-brand'}`}>
                     {week.label}
                   </span>
-                  {week.venue && <span className={isClosed ? 'text-ink/65' : ''}>{week.venue.name}</span>}
+                  <span className={isClosed ? 'text-ink/65' : ''}>{week.venue}</span>
                 </span>
                 {isClosed ? (
                   <span className="shrink-0 text-ink/65">
-                    {status === 'in-progress' ? 'In session' : 'Completed'}
+                    {status === 'in-progress' ? 'In session' : status === 'past' ? 'Completed' : 'Full'}
                   </span>
                 ) : (
                   <span className="inline-flex shrink-0 items-center gap-2 pr-2 font-black uppercase text-brand">
@@ -290,18 +278,15 @@ export default function Home() {
             <h3 className="mt-5 font-black text-brand">Address</h3>
             {!WEEKS_ANNOUNCED ? (
               <p>{LOCATIONS_COMING_SOON}</p>
-            ) : isLex ? (
-              <>
-                <p className="font-bold">Temple Emunah</p>
-                <p>9 Piper Rd, Lexington, MA 02421</p>
-                <p className="mt-3 font-bold">Follen Church</p>
-                <p>755 Massachusetts Avenue, Lexington, MA 02420</p>
-              </>
             ) : (
-              <>
-                <p>{locationData[currentLocation].address}</p>
-                <p>{locationData[currentLocation].addressLine2}</p>
-              </>
+              <div data-no-edit="" className="space-y-3">
+                {venues.map((venue) => (
+                  <div key={venue.name + venue.address}>
+                    <p className="font-bold">{venue.name}</p>
+                    <p>{venue.address}</p>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
@@ -310,21 +295,15 @@ export default function Home() {
               <p className="text-3xl font-black leading-tight text-brand lg:text-4xl">{LOCATIONS_COMING_SOON}</p>
               <p className="mt-3 text-lg">Addresses and maps will be posted here.</p>
             </div>
-          ) : isLex ? (
-            <div className="space-y-10">
-              {VENUE_MAPS.map((venue, i) => (
-                <div key={venue.name} data-reveal="" style={delay(i + 1)}>
+          ) : (
+            <div data-no-edit="" className="space-y-10">
+              {venues.map((venue, i) => (
+                <div key={venue.name + venue.address} data-reveal="" style={delay(i + 1)}>
                   <h3 className="text-xl font-black text-brand">{venue.name}</h3>
-                  <p className="mb-4 mt-1">{venue.weeks}</p>
+                  <p className="mb-4 mt-1">{venue.weeks.map((w) => w.label.replace(/, \d{4}$/, '')).join(', ')}</p>
                   <iframe src={venue.mapUrl} className="h-72 w-full border-0" allowFullScreen loading="lazy" referrerPolicy="no-referrer-when-downgrade" title={`${venue.name} Location`} />
                 </div>
               ))}
-            </div>
-          ) : (
-            <div data-reveal="" style={delay(1)}>
-              <p className="text-xl font-black text-brand">{locationData[currentLocation].address}</p>
-              <p className="mb-4 mt-1">{locationData[currentLocation].addressLine2}</p>
-              <iframe src={locationData[currentLocation].mapUrl} className="h-96 w-full border-0" allowFullScreen loading="lazy" referrerPolicy="no-referrer-when-downgrade" title={`${locationData[currentLocation].name} Location`} />
             </div>
           )}
         </div>

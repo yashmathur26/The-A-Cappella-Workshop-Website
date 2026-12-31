@@ -1,0 +1,68 @@
+import { useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { GoogleFormFields } from "@/components/GoogleFormFields";
+import { api } from "@/lib/session";
+import type { CartItem } from "@/lib/cart";
+import { findField, type FormAnswers, type FormLocation, type FormView } from "@shared/google-form";
+
+export type RegistrationContact = { parentEmail: string; childName: string; parentName: string };
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** What the cart already tells us: the weeks, and full payment or deposit. */
+function fromCart(view: FormView, cart: CartItem[]): FormAnswers {
+  const known: FormAnswers = {};
+  const weeks = findField(view, "weeks");
+  if (weeks) {
+    // "August 10–14, 2026" in the cart is "August 10-14" on the form.
+    const picked = cart.map((item) => weeks.options.find((o) => `${plain(item.label)} `.startsWith(`${plain(o)} `)));
+    if (picked.length && picked.every(Boolean)) known[weeks.id] = { values: Array.from(new Set(picked as string[])) };
+  }
+  const plan = findField(view, "plan");
+  const types = new Set(cart.map((i) => i.paymentType));
+  if (plan && types.size === 1) {
+    const option = plan.options.find((o) => (types.has("deposit") ? /deposit/i : /in full/i).test(o));
+    if (option) known[plan.id] = { values: [option] };
+  }
+  return known;
+}
+
+/** The location's registration Google Form in our design. Falls back to the Google Form itself. */
+export function RegistrationForm({ location, cart, parent, onDone, onUseGoogle }: {
+  location: FormLocation; cart: CartItem[]; parent: { email: string; name: string };
+  onDone: (contact: RegistrationContact) => void; onUseGoogle: () => void;
+}) {
+  const { data: view, isError } = useQuery<FormView>({
+    queryKey: [`/api/forms/${location}`], queryFn: () => api("GET", `/api/forms/${location}`), retry: 1, staleTime: 5 * 60_000,
+  });
+  const email = view && findField(view, "parentEmail");
+  const student = view && findField(view, "studentName");
+  const parentName = view && findField(view, "parentName");
+  // Checkout needs the parent's email and the student's name from this form.
+  const unusable = isError || (view && (!view.supported || !email || !student));
+  useEffect(() => { if (unusable) onUseGoogle(); }, [unusable, onUseGoogle]);
+
+  const known = useMemo(() => (view ? fromCart(view, cart) : {}), [view, cart]);
+  if (!view || unusable || !email || !student) return <p role="status" className="py-10 text-lg">Loading the form…</p>;
+
+  const initial: FormAnswers = {};
+  if (parent.email) initial[email.id] = { values: [parent.email] };
+  if (parent.name && parentName) initial[parentName.id] = { values: [parent.name] };
+  const first = (answers: FormAnswers, id?: string) => (id ? answers[id]?.values[0]?.trim() : "") ?? "";
+
+  return (
+    <GoogleFormFields
+      view={view} initial={initial} known={known} submitLabel="Submit form" busyLabel="Sending…"
+      onSubmit={async (answers) => {
+        await api("POST", `/api/forms/registration/${location}`, { answers });
+        onDone({ parentEmail: first(answers, email.id), childName: first(answers, student.id), parentName: first(answers, parentName?.id) });
+      }}
+      footer={(failed) => failed && (
+        <p>
+          Still not working?{" "}
+          <button type="button" onClick={onUseGoogle} className="font-bold text-brand underline">Fill out the Google Form instead</button>
+        </p>
+      )}
+    />
+  );
+}

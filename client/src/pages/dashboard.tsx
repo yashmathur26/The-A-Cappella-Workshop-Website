@@ -1,0 +1,392 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { Check, ChevronDown } from "lucide-react";
+import { GoogleFormFields } from "@/components/GoogleFormFields";
+import { BrandButton } from "@/components/ui/brand-button";
+import { Field, FormError } from "@/components/ui/field";
+import { queryClient } from "@/lib/queryClient";
+import { api, ApiError, logOut, useSession } from "@/lib/session";
+import { FREE_CHECKOUT, FREE_CHECKOUT_NOTE, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
+import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
+import { FORM_TITLES, formsLeft, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
+
+const KEY = ["/api/parent/dashboard"];
+
+const dollars = (cents: number) =>
+  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const amountDue = (c: DashboardCamper) => c.enrollments.reduce((sum, e) => sum + e.balanceDueCents, 0);
+const currentWeeks = (c: DashboardCamper) => c.enrollments.filter((e) => !e.isPast || e.balanceDueCents > 0);
+
+/** One line that says what a camper still needs, so nothing hides behind a tab. */
+function summary(c: DashboardCamper, names: FormName[]) {
+  const due = amountDue(c);
+  const left = formsLeft(c, names).length;
+  const todo = [due > 0 && `${dollars(due)} due`, left > 0 && `${plural(left, "form")} left`].filter(Boolean);
+  if (todo.length) return todo.join(", ");
+  return currentWeeks(c).length ? "All set for camp" : WEEKS_ANNOUNCED ? "No upcoming weeks" : WEEKS_COMING_SOON;
+}
+
+function Week({ week }: { week: DashboardEnrollment }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const paid = week.balanceDueCents === 0;
+
+  const pay = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { url } = await api("POST", "/api/balance-checkout", { itemIds: [week.balanceItemId] });
+      window.location.assign(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't open checkout. Please try again.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="border-t border-white/25 p-6 first:border-t-0 sm:p-8">
+      <h3 className="text-xl font-black">{week.weekLabel}</h3>
+      <p>{week.locationName}</p>
+      {paid ? (
+        <p className="mt-5 flex items-center gap-2 text-lg font-bold"><Check size={22} strokeWidth={3} aria-hidden /> Paid in full</p>
+      ) : (
+        <>
+          <p className="mt-6 flex items-baseline gap-2">
+            <span className="text-5xl font-black tabular-nums tracking-tight">{dollars(week.balanceDueCents)}</span>
+            <span className="text-lg font-bold">due</span>
+          </p>
+          <p className="mt-1">{dollars(week.paidCents)} deposit paid</p>
+          <button type="button" onClick={pay} disabled={busy} className="btn btn-white mt-6 w-full">
+            {busy ? "Opening checkout…" : FREE_CHECKOUT ? "Pay final balance: $0 test" : "Pay final balance"}
+          </button>
+          <p className="mt-3 text-base">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
+          {error && <p role="alert" className="mt-4 rounded-lg bg-white px-4 py-3 font-bold text-destructive">{error}</p>}
+        </>
+      )}
+    </li>
+  );
+}
+
+/** One of camp's Google Forms, with whatever it asks today. */
+function CampForm({ form, camper, onSaved }: { form: FormName; camper: DashboardCamper; onSaved: (patch: Partial<DashboardCamper>) => void }) {
+  const url = `/api/forms/${form}?season=${camper.formsSeason}`;
+  const { data: view, isError, refetch } = useQuery<FormView>({ queryKey: [url], queryFn: () => api("GET", url), retry: 1, staleTime: 5 * 60_000 });
+  const health = form === "health";
+  if (!health && camper.questionnaireDone) return <p className="whitespace-pre-line pb-8 pt-2">{view?.closing || "All done. Thank you!"}</p>;
+  // The health form is saved here first, so it only has to be one we can show.
+  if (view ? !(health ? view.drawable : view.supported) : isError) {
+    return (
+      <div className="space-y-4 pb-8 pt-2">
+        <FormError>This form couldn't be loaded.</FormError>
+        <BrandButton onClick={() => void refetch()}>Try again</BrandButton>
+      </div>
+    );
+  }
+  if (!view) return <p role="status" className="pb-8 pt-2">Loading…</p>;
+
+  const name = studentNameField(view);
+  const theirName: FormAnswers = name ? { [name.id]: { values: [camper.name] } } : {};
+  const saved: FormAnswers = Object.fromEntries((camper.health?.answers ?? []).map((a) => [a.id, { values: a.values, other: a.other }]));
+  return (
+    <div className="max-w-xl space-y-8 pb-10 pt-2">
+      {view.description && <p className="whitespace-pre-line text-lg">{view.description}</p>}
+      <GoogleFormFields
+        view={view} busyLabel={health ? "Saving…" : "Sending…"}
+        initial={health ? saved : theirName} known={health ? theirName : undefined}
+        submitLabel={!health ? "Submit questionnaire" : camper.health ? "Save changes" : "Submit health form"}
+        onSubmit={async (answers) => {
+          if (!health) {
+            await api("POST", `/api/parent/campers/${camper.id}/questionnaire`, { answers });
+            return onSaved({ questionnaireDone: true });
+          }
+          try {
+            const done = await api("PUT", `/api/parent/campers/${camper.id}/health`, { answers, version: view.version });
+            onSaved({ health: done.health });
+          } catch (err) {
+            // Show the new questions; what they've typed stays.
+            if (err instanceof ApiError && err.code === "FORM_CHANGED") await refetch();
+            throw err;
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }) {
+  const [open, setOpen] = useState<FormName | null>(null);
+  const rows = useRef<Partial<Record<FormName, HTMLButtonElement | null>>>({});
+  const left = formsLeft(camper, names);
+  const done = names.length - left.length;
+
+  // Finishing one form opens the next unfinished one.
+  const onSaved = (form: FormName, patch: Partial<DashboardCamper>) => {
+    const next = left.includes(form) ? left.find((n) => n !== form) ?? null : null;
+    queryClient.setQueryData<DashboardData>(KEY, (old) => old && {
+      ...old,
+      campers: old.campers.map((c) => (c.id === camper.id ? { ...c, ...patch } : c)),
+    });
+    setOpen(next);
+    const row = rows.current[next ?? form];
+    row?.focus({ preventScroll: true });
+    // Wait for the panels to finish folding before measuring.
+    window.setTimeout(() => row?.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    }), 520);
+  };
+
+  return (
+    <section aria-labelledby={`forms-${camper.id}`}>
+      <div className="flex items-baseline justify-between gap-6 border-b border-line pb-4">
+        <h2 id={`forms-${camper.id}`} className="text-2xl font-black text-brand">Camp forms</h2>
+        <p aria-live="polite" className="font-bold tabular-nums">{done} of {names.length} completed</p>
+      </div>
+      <ul>
+        {names.map((form) => {
+          const complete = !left.includes(form);
+          const isOpen = open === form;
+          const panel = `form-${form}-${camper.id}`;
+          return (
+            <li key={form} className="border-b border-line">
+              <button
+                ref={(el) => { rows.current[form] = el; }}
+                type="button" aria-expanded={isOpen} aria-controls={panel}
+                onClick={() => setOpen(isOpen ? null : form)}
+                className="group flex min-h-[5.5rem] w-full items-center gap-4 py-4 text-left"
+              >
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${complete ? "border-brand-third bg-brand-third text-white" : "border-ink/40 group-hover:border-brand"}`} aria-hidden>
+                  {complete && <Check size={18} strokeWidth={3.5} />}
+                </span>
+                <span className="flex-1 sm:flex sm:items-center sm:justify-between sm:gap-6">
+                  <span className="block">
+                    <span className="block text-xl font-bold transition-colors group-hover:text-brand">{FORM_TITLES[form]}</span>
+                    <span className="block text-base text-ink/75">{form === "health" ? "For a parent or guardian" : `For ${camper.name.split(" ")[0]} to fill out`}</span>
+                  </span>
+                  <span className={`block text-base ${complete ? "font-bold text-brand-third" : "text-ink/75"}`}>{complete ? "Completed" : "Incomplete"}</span>
+                </span>
+                <ChevronDown size={24} aria-hidden className={`shrink-0 text-brand transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} />
+              </button>
+              <div id={panel} className="fold" data-open={isOpen}>
+                <div className="px-1 sm:pl-12">
+                  <CampForm form={form} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function CamperView({ camper, names }: { camper: DashboardCamper; names: FormName[] }) {
+  const weeks = currentWeeks(camper);
+  const past = camper.enrollments.filter((e) => e.isPast && e.balanceDueCents === 0);
+  const hasForms = camper.formsSeason !== null && names.length > 0;
+
+  return (
+    <>
+      {weeks.length > 0 && (
+        <div className={hasForms ? "grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-16" : "max-w-xl"}>
+          <section aria-label="Weeks and payments" className={hasForms ? "lg:order-2" : ""}>
+            <ul className="overflow-hidden rounded-xl bg-brand text-white lg:sticky lg:top-28">
+              {weeks.map((w) => <Week key={w.id} week={w} />)}
+            </ul>
+          </section>
+          {hasForms && <Forms camper={camper} names={names} />}
+        </div>
+      )}
+      {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href="/camp-registration" className="btn">Register now</Link>}
+      {past.length > 0 && (
+        <Disclosure title="Past weeks" className={weeks.length > 0 || WEEKS_ANNOUNCED ? "mt-14" : ""} startOpen={weeks.length === 0}>
+          <ul className="space-y-2 pb-6">
+            {past.map((w) => (
+              <li key={w.id} className="flex flex-wrap justify-between gap-x-6">
+                <span>{w.weekLabel}, {w.locationName}</span>
+                <span className="tabular-nums">{dollars(w.paidCents)} paid</span>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+function Disclosure({ title, className = "", startOpen = false, children }: { title: string; className?: string; startOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  const id = `more-${title.replace(/\s+/g, "-").toLowerCase()}`;
+  return (
+    <section className={`border-t border-line ${className}`}>
+      <h2>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-16 w-full items-center justify-between gap-4 text-left text-lg font-bold text-brand">
+          {title}
+          <ChevronDown size={22} aria-hidden className={`shrink-0 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+        </button>
+      </h2>
+      <div id={id} className="fold -mx-1" data-open={open}><div className="px-1">{children}</div></div>
+    </section>
+  );
+}
+
+function AccountSection({ parent }: { parent: DashboardData["parent"] }) {
+  const [name, setName] = useState(parent.name);
+  const [phone, setPhone] = useState(parent.phone);
+  const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
+  const [error, setError] = useState("");
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState("busy");
+    setError("");
+    try {
+      const saved = await api("PUT", "/api/parent/profile", { name, phone });
+      queryClient.setQueryData<DashboardData>(KEY, (old) => old && { ...old, parent: { ...old.parent, ...saved } });
+      setState("saved");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save. Please try again.");
+      setState("idle");
+    }
+  };
+
+  return (
+    <Disclosure title="Account settings">
+      <form onSubmit={save} className="max-w-xl space-y-5 pt-2">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Your name" value={name} onChange={(v) => { setName(v); setState("idle"); }} autoComplete="name" maxLength={120} />
+          <Field label="Phone" type="tel" value={phone} onChange={(v) => { setPhone(v); setState("idle"); }} autoComplete="tel" maxLength={40} />
+        </div>
+        <FormError>{error}</FormError>
+        <div className="flex items-center gap-4">
+          <BrandButton type="submit" disabled={state === "busy"} className="w-full sm:w-auto">{state === "busy" ? "Saving…" : "Save"}</BrandButton>
+          <span role="status" className="font-bold text-brand-third">{state === "saved" && "Saved"}</span>
+        </div>
+      </form>
+      <div className="flex flex-wrap gap-x-7 gap-y-1 pb-8 pt-6 font-bold text-brand">
+        <a href="/login?mode=forgot" className="py-2">Set or change password</a>
+        <button type="button" onClick={() => void logOut(true)} className="py-2">Sign out on all devices</button>
+      </div>
+    </Disclosure>
+  );
+}
+
+export default function Dashboard() {
+  const { data: session } = useSession();
+  const { data, error, isLoading, refetch } = useQuery<DashboardData>({ queryKey: KEY, queryFn: () => api("GET", KEY[0]) });
+  const [justPaid] = useState(() => new URLSearchParams(window.location.search).get("paid") === "1");
+
+  // Admins land on the admin page unless they asked to see their own campers.
+  const [parentView] = useState(() => /[?&](view|paid|cancelled)=/.test(window.location.search));
+  const toAdmin = Boolean(session?.user?.isAdmin) && !parentView;
+  useEffect(() => { if (toAdmin) window.location.replace("/admin"); }, [toAdmin]);
+
+  const [picked, setPicked] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState({}, "", "/dashboard");
+  }, []);
+
+  // The session can end while the page is open, or the page can be reached
+  // by an in-app link that the server never saw.
+  const signedOut = error instanceof ApiError && error.status === 401;
+  useEffect(() => {
+    if (signedOut) window.location.replace("/login?next=/dashboard");
+  }, [signedOut]);
+  const unfinished = error instanceof ApiError && error.code === "SETUP_REQUIRED";
+  useEffect(() => {
+    if (unfinished) window.location.replace("/finish-account");
+  }, [unfinished]);
+
+  const campers = data?.campers ?? [];
+  const names = data?.formNames ?? [];
+  const camper = campers.find((c) => c.id === picked) ?? campers[0];
+
+  return (
+    <div className="wrap min-h-[70vh] pb-16 pt-6 lg:pb-24">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-1">
+        <p className="min-w-0 break-words">{data?.parent.email}</p>
+        <div className="flex gap-6 font-bold text-brand">
+          {session?.user?.isAdmin && <Link href="/admin" className="py-2">Admin</Link>}
+          <button type="button" onClick={() => void logOut()} className="py-2">Sign out</button>
+        </div>
+      </div>
+
+      {justPaid && (
+        <p role="status" className="mt-6 rounded-lg bg-brand-third px-5 py-4 text-lg text-white">
+          <strong>Payment received.</strong> Stripe will email your receipt.
+        </p>
+      )}
+      {data?.stale && (
+        <p role="status" className="mt-6 rounded-lg bg-mist px-5 py-4 text-lg">
+          We couldn't check for new payments just now, so these amounts may be out of date.
+        </p>
+      )}
+      {session?.preview && <p className="mt-6 rounded-lg bg-mist px-5 py-4">Preview with sample data. Nothing here is charged, emailed or sent to Google.</p>}
+
+      {(isLoading || signedOut || unfinished) && <p role="status" className="py-16 text-lg">Loading your campers…</p>}
+
+      {error && !signedOut && !unfinished && (
+        <div className="space-y-5 py-16">
+          <FormError>{error.message}</FormError>
+          <BrandButton onClick={() => void refetch()}>Try again</BrandButton>
+        </div>
+      )}
+
+      {data && !camper && (
+        <div className="max-w-2xl py-12 lg:py-16">
+          <h1 className="display text-4xl text-brand sm:text-5xl">No campers yet</h1>
+          <p className="mt-5 text-lg">
+            {WEEKS_ANNOUNCED ? "Once you've paid a deposit, your camper will appear here." : `${WEEKS_COMING_SOON}. Once you've registered, your camper will appear here.`}
+          </p>
+          {WEEKS_ANNOUNCED && <Link href="/camp-registration" className="btn mt-6">Register now</Link>}
+        </div>
+      )}
+
+      {camper && (
+        <>
+          <header className="py-10 lg:py-14">
+            {campers.length === 1 ? (
+              <>
+                <h1 className="display break-words text-4xl text-brand sm:text-5xl lg:text-6xl">{camper.name}</h1>
+                <p className="mt-3 text-xl">{summary(camper, names)}</p>
+              </>
+            ) : (
+              <>
+                <h1 className="sr-only">Your campers</h1>
+                <div className="flex flex-col gap-x-12 gap-y-3 sm:flex-row sm:flex-wrap">
+                  {campers.map((c) => {
+                    const on = c.id === camper.id;
+                    return (
+                      <button
+                        key={c.id} type="button" aria-pressed={on} onClick={() => setPicked(c.id)}
+                        className={`border-l-4 py-1 pl-4 text-left transition-colors sm:border-b-4 sm:border-l-0 sm:pb-3 sm:pl-0 ${on ? "border-brand text-brand" : "border-transparent text-ink/70 hover:text-brand"}`}
+                      >
+                        <span className="display block break-words text-3xl lg:text-4xl">{c.name}</span>
+                        <span className="mt-1 block text-lg text-ink">{summary(c, names)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </header>
+          <CamperView key={camper.id} camper={camper} names={names} />
+        </>
+      )}
+
+      {data && (
+        <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-14"}>
+          <AccountSection parent={data.parent} />
+          <p className="border-t border-line pt-6">
+            Missing something? You may have paid with a different email. <Link href="/find-signup" className="link-drawn font-bold text-brand">Find my sign-up</Link>, or write to{" "}
+            <a href="mailto:theacappellaworkshop@gmail.com" className="link-drawn break-words font-bold text-brand">theacappellaworkshop@gmail.com</a>.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

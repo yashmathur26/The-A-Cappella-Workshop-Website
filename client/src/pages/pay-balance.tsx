@@ -1,3 +1,4 @@
+import { FREE_CHECKOUT } from "@/lib/season";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -29,6 +30,7 @@ import {
   InputOTPSlot,
 } from "@/components/ui/input-otp";
 import { useToast } from "@/hooks/use-toast";
+import { useSession } from "@/lib/session";
 
 type BalanceItem = {
   id: string;
@@ -116,6 +118,7 @@ export default function PayBalance() {
   // Admin bypass: /pay-balance?admin=<KEY> skips email verification.
   const [adminKey, setAdminKey] = useState<string | null>(null);
   const { toast } = useToast();
+  const { data: session } = useSession();
 
   // Guards the auto-submit so the same 6 digits aren't re-verified in a loop.
   const autoSubmittedRef = useRef("");
@@ -381,6 +384,16 @@ export default function PayBalance() {
             deposit. We'll show your remaining balance and take you to secure
             checkout.
           </p>
+          <p className="mt-3">
+            <Link href="/find-signup" className="link-drawn font-bold">Not sure which email you used?</Link>
+          </p>
+          {session?.configured && (
+            <p className="mt-3">
+              <Link href={session.user ? "/dashboard" : "/login"} className="link-drawn font-bold">
+                {session.user ? "Go to your dashboard" : "Or sign in to see all your registrations"}
+              </Link>
+            </p>
+          )}
         </PageBanner>
         <div className="wrap py-12 lg:py-16">
         <div className="max-w-xl">
@@ -685,7 +698,7 @@ export default function PayBalance() {
                                 )}
                                 {payingId === item.id
                                   ? "Redirecting to checkout..."
-                                  : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
+                                  : FREE_CHECKOUT ? "Pay $0 (test)" : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
                               </BrandButton>
                             </motion.div>
                           </motion.div>
