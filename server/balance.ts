@@ -5,7 +5,7 @@ import { DEFAULT_CAMPS, findWeek, settings, weekLabel } from "@shared/site-setti
 import { allFormLinks } from "./site-settings";
 import { listTabs, readTabs, sheetsAccount, spreadsheetId } from "./google-sheets";
 import { IGNORED_SESSIONS } from "./ignored-sessions";
-import { testAmounts, testSessions } from "./test-checkout";
+import { practiceAmounts, testAmounts, testSessions } from "./test-checkout";
 import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels";
 
 // ---------------------------------------------------------------------------
@@ -106,6 +106,8 @@ export type BalanceItem = {
   balanceDueCents: number;
   /** Discount/promo code applied to this week's payment, if any. */
   discountCode?: string;
+  /** Signed up for free while practising, so the balance is free too. */
+  practice?: true;
 };
 
 /** A single child's week the parent has paid something toward — their record. */
@@ -478,6 +480,8 @@ export async function computeOutstandingForEmail(
   const weekByKey = new Map<string, string>(); // regKey → weekId
   const priceByKey = new Map<string, number>(); // regKey → the week's price when they signed up
   const stripeKeys = new Set<string>(); // regKeys backed by a real Stripe payment
+  const practiceKeys = new Set<string>(); // regKeys signed up for free while practising
+  const realKeys = new Set<string>(); // regKeys with any order that wasn't practice
   const signedUpByCard = new Set<string>(); // regKeys whose deposit or full payment was made on Stripe, even if refunded
   let studentName = "";
   let signedUp: number | null = null;
@@ -524,6 +528,10 @@ export async function computeOutstandingForEmail(
       continue;
     }
 
+    // A practice order is $0 in Stripe, and counts as what it would have cost.
+    const practice = practiceAmounts(md);
+    practice.forEach((cents, i) => { if (cents !== null) amounts[i] = cents; });
+
     if (md.paymentType === "balance") {
       // A prior balance payment settles those registrations; credit what was paid.
       safeParseArray(md.balance_items_json).forEach((b, i) => {
@@ -554,6 +562,7 @@ export async function computeOutstandingForEmail(
         noteReg(key, name, wk, (s.created ?? NaN) * 1000);
         stripeKeys.add(key);
         if (prices[i] !== undefined && Number(prices[i]) >= 0) priceByKey.set(key, Math.round(Number(prices[i]) * 100));
+        (typeof practice[i] === "number" ? practiceKeys : realKeys).add(key);
         const isDeposit = (it.payment_type ?? "full") === "deposit";
         const amt = amounts[i] ?? (isDeposit ? DEPOSIT_CENTS : getWeekFullPriceCents(wk));
         addPaid(key, amt);
@@ -667,6 +676,7 @@ export async function computeOutstandingForEmail(
       depositPaidCents: paidCents,
       balanceDueCents,
       ...(code ? { discountCode: code } : {}),
+      ...(!realKeys.has(key) && (practiceKeys.has(key) || findWeek(weekId)?.pretend) ? { practice: true as const } : {}),
     });
   }
   items.sort((a, b) => a.weekId.localeCompare(b.weekId) || a.studentName.localeCompare(b.studentName));

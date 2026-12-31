@@ -150,6 +150,22 @@ export function Weeks({ year, onForms }: { year: number; onForms: () => void }) 
             {saving === "top" && error && <div className="mt-4"><FormError>{error}</FormError></div>}
             <p role="status" className={done ? "mt-5 font-bold text-emerald-800" : ""}>{done}</p>
 
+            {isCurrent && (free > 0 || camps.practice) && (
+              <section className="mt-6 rounded-lg border border-line p-5 sm:p-6">
+                <label className="flex cursor-pointer items-start justify-between gap-6">
+                  <span>
+                    <span className="block text-lg font-bold">Practice deposits and final payments</span>
+                    <span className="mt-1 block">
+                      Your $0 weeks show a $500 price and a ${DEPOSIT_DOLLARS} deposit, but checkout is free. A deposit leaves a balance on the parent's dashboard, and paying that is free too. Weeks with a real price aren't affected.
+                    </span>
+                    {camps.practice && camps.open && <span className="mt-2 block font-bold">Anyone can sign up for free while this is on, and they're recorded as if they paid. Turn it off before families register.</span>}
+                  </span>
+                  <input type="checkbox" checked={camps.practice === true} disabled={busy} className="mt-1 h-6 w-6 shrink-0 accent-[rgb(var(--brand))]"
+                    onChange={(e) => void send("top", { ...camps, practice: e.target.checked }, e.target.checked ? "Practice is on." : "Practice is off.")} />
+                </label>
+              </section>
+            )}
+
             <h2 className="mt-10 border-b-2 border-brand pb-3 text-2xl font-black text-brand">Weeks</h2>
             {now.length ? list(now) : <p className="py-5 text-lg">No weeks yet.</p>}
             <div className="mt-6">

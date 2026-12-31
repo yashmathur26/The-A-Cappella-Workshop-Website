@@ -1,4 +1,5 @@
 import { DEPOSIT_DOLLARS, priceCart, type PromoRule } from '@shared/promo';
+import { FREE_CHECKOUT, isFreeWeek } from '@/lib/season';
 import { findWeek, weekLabel, weeksFor } from '@shared/site-settings';
 import { isWeekClosed } from './camp-weeks';
 import { settingsReady } from './season';
@@ -101,7 +102,13 @@ export class CartManager {
   /** Prices with the applied code, worked out exactly as the server does. */
   static priced = () => priceCart(CartManager.getCart(), CartManager.getAppliedCode());
   static getDiscountAmount = () => CartManager.priced().saved;
-  static getCartTotal = () => Math.round((CartManager.getCartSubtotal() - CartManager.getDiscountAmount()) * 100) / 100;
+  /** What will really be charged, so weeks that are free for testing count as nothing. */
+  static getCartTotal = () => {
+    const cart = CartManager.getCart();
+    return Math.round(CartManager.priced().prices.reduce((sum, price, i) => sum + (isFreeWeek(cart[i].weekId) ? 0 : price), 0) * 100) / 100;
+  };
+  /** Checkout is free because this is only a test. */
+  static isFreeTest = () => FREE_CHECKOUT || (CartManager.getCartCount() > 0 && CartManager.getCart().every((item) => isFreeWeek(item.weekId)));
 
   static getAppliedCode(): AppliedCode | null {
     const code = read<AppliedCode>(CODE_KEY);

@@ -42,6 +42,7 @@ type BalanceItem = {
   depositPaidCents: number;
   balanceDueCents: number;
   discountCode?: string;
+  practice?: true;
 };
 
 type HistoryItem = {
@@ -54,6 +55,7 @@ type HistoryItem = {
   amountPaidCents: number;
   status: "paid_in_full" | "deposit_paid";
   discountCode?: string;
+  practice?: true;
 };
 
 type BalanceSummary = {
@@ -698,7 +700,7 @@ export default function PayBalance() {
                                 )}
                                 {payingId === item.id
                                   ? "Redirecting to checkout..."
-                                  : FREE_CHECKOUT ? "Pay $0 (test)" : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
+                                  : FREE_CHECKOUT || item.practice ? "Pay $0 (test)" : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
                               </BrandButton>
                             </motion.div>
                           </motion.div>

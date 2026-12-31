@@ -15,9 +15,30 @@ import type { CampsSetting } from "@shared/site-settings";
  */
 export const isFreeCheckout = () => process.env.NODE_ENV === "development";
 
-/** A $0 week has no deposit or balance to try, so on localhost it costs a pretend $500. */
-export const withTestPrices = (camps: CampsSetting): CampsSetting =>
-  isFreeCheckout() ? { ...camps, weeks: camps.weeks.map((w) => (w.price === 0 ? { ...w, price: 500 } : w)) } : camps;
+/**
+ * A $0 week has no deposit or balance to try. On localhost, and on the live
+ * site while practice is on, it gets a pretend $500 price and is marked so that
+ * checkout charges nothing. A week with a real price is never marked.
+ */
+export const withTestPrices = (camps: CampsSetting): CampsSetting => ({
+  ...camps,
+  weeks: camps.weeks.map(({ pretend, ...w }) => (w.price === 0 && (isFreeCheckout() || camps.practice) ? { ...w, price: 500, pretend: true as const } : w)),
+});
+
+/**
+ * What a practice order on the live site would have cost, kept with the $0
+ * Stripe order: cents for each practice week, null for one really paid for.
+ */
+export const practiceMetadata = (amounts: number[], pretend: boolean[]): Record<string, string> =>
+  pretend.some(Boolean) ? { practice_json: JSON.stringify(amounts.map((a, i) => (pretend[i] ? a : null))) } : {};
+export function practiceAmounts(metadata: Record<string, string> | null | undefined): (number | null)[] {
+  try {
+    const list = JSON.parse(metadata?.practice_json ?? "[]");
+    return Array.isArray(list) ? list.map((a) => (typeof a === "number" ? a : null)) : [];
+  } catch {
+    return [];
+  }
+}
 
 const FILE = path.join(process.cwd(), ".local", "test-registrations.json");
 

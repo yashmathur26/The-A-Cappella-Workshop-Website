@@ -29,7 +29,7 @@ import { registerParentRoutes } from "./parent-routes";
 import { liveAdmin, registerAdminRoutes, signedInEmail } from "./admin-routes";
 import { isAccountPreview, previewAdmin, previewEmail, registerPreviewAccounts } from "./preview-accounts";
 import { accountsStatus } from "./supabase";
-import { isFreeCheckout, saveTestOrder } from "./test-checkout";
+import { isFreeCheckout, practiceMetadata, saveTestOrder } from "./test-checkout";
 import { syncFromCheckout } from "./parent-sync";
 
 const stripe = process.env.STRIPE_SECRET_KEY
@@ -642,7 +642,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const week = onSale.get(weekId)!;
         // A free week has no deposit to take.
         const paymentType = cartItems[i].paymentType === "deposit" && week.price > 0 ? ("deposit" as const) : ("full" as const);
-        return { weekId, paymentType, label: weekLabel(week), fullPrice: week.price, price: paymentType === "deposit" ? DEPOSIT_DOLLARS : week.price };
+        return { weekId, paymentType, label: weekLabel(week), pretend: week.pretend === true, fullPrice: week.price, price: paymentType === "deposit" ? DEPOSIT_DOLLARS : week.price };
       });
 
       // promoCode and referralCode are what pages opened before an update send.
@@ -675,14 +675,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
               name: `${base} ${isDeposit ? "(Deposit)" : "(Full Payment)"}${codeSuffix}`,
               description: `${base} ${isDeposit ? `$${DEPOSIT_DOLLARS} deposit payment` : "Full payment"}${codeSuffix}`,
             },
-            unit_amount: Math.round(prices[index] * 100),
+            unit_amount: line.pretend ? 0 : Math.round(prices[index] * 100),
           },
           quantity: 1,
         };
       });
 
-      const weekAmounts = lineItems.map((line) => line.price_data.unit_amount);
-      const cartTotal = weekAmounts.reduce((a, b) => a + b, 0) / 100;
+      const weekAmounts = prices.map((price) => Math.round(price * 100));
+      const cartTotal = lineItems.reduce((sum, line) => sum + line.price_data.unit_amount, 0) / 100;
       // Stripe takes nothing, or at least 50 cents.
       if (cartTotal > 0 && cartTotal < 0.5) {
         return res.status(400).json({ message: "This total is too small to pay by card. Please email theacappellaworkshop@gmail.com." });
@@ -732,6 +732,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         codeType: code?.group ?? '',
         // Read when working out what's still owed, so only when it belongs to one full payment.
         discountCents: discountCents > 0 && lines.length === 1 && lines[0].paymentType === 'full' ? String(discountCents) : '',
+        ...practiceMetadata(weekAmounts, lines.map((line) => line.pretend)),
       };
 
       // Local testing: record the order and skip Stripe altogether.
@@ -1018,6 +1019,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         child_name: string;
         balance_cents: number;
       }> = [];
+      const practice: boolean[] = [];
 
       for (const item of toPay) {
         const balance = item.balanceDueCents;
@@ -1031,7 +1033,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               name: `${itemChild} — ${item.locationName} — ${item.weekLabel} (Final Payment)`,
               description: `Remaining balance after $${(item.depositPaidCents / 100).toFixed(2)} deposit`,
             },
-            unit_amount: balance,
+            unit_amount: item.practice ? 0 : balance,
           },
           quantity: 1,
         });
@@ -1042,13 +1044,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           child_name: itemChild,
           balance_cents: balance,
         });
+        practice.push(item.practice === true);
       }
 
       if (lineItems.length === 0) {
         return res.status(404).json({ message: "No outstanding balance to pay" });
       }
 
-      const subtotalCents = balanceItems.reduce((sum, item) => sum + item.balance_cents, 0);
+      const subtotalCents = balanceItems.reduce((sum, item, i) => sum + (practice[i] ? 0 : item.balance_cents), 0);
       const processingFee = Math.round(subtotalCents * 0.036);
 
       if (processingFee > 0) {
@@ -1073,6 +1076,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         parentEmail: email,
         ...(parent && { parentId: parent.id }),
         balance_items_json: JSON.stringify(balanceItems),
+        ...practiceMetadata(balanceItems.map((item) => item.balance_cents), practice),
       };
 
       // Local testing: record the order and skip Stripe altogether.

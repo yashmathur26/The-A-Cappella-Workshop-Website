@@ -44,6 +44,8 @@ export const campWeekSchema = z.object({
   oldDates: z.array(z.object({ start: day, end: day })).max(20).optional(),
   /** What it was called before it had dates. Kept by the server, like oldDates. */
   oldName: z.string().max(40).optional(),
+  /** The price is only for practice and nothing is charged. Set by the server in what pages see, never by the admin page. */
+  pretend: z.literal(true).optional(),
 }).refine((w) => w.price > DEPOSIT_DOLLARS || (w.price === 0 && Boolean(w.name)), { message: "The price must be more than the $150 deposit", path: ["price"] })
   .refine((w) => w.end >= w.start, { message: "The last day is before the first day", path: ["end"] })
   .refine((w) => Date.parse(w.end) - Date.parse(w.start) <= 13 * 86_400_000, { message: "A camp week can't be longer than two weeks", path: ["end"] });
@@ -54,6 +56,8 @@ export const campsSchema = z.object({
   year: z.number().int().min(2026).max(2100),
   /** False shows "coming soon" everywhere and nobody can register. */
   open: z.boolean(),
+  /** $0 weeks act like $500 ones, deposit and balance included, but checkout stays free. */
+  practice: z.boolean().optional(),
   weeks: z.array(campWeekSchema).max(300),
 }).refine((c) => new Set(c.weeks.map((w) => w.id)).size === c.weeks.length, "Two weeks have the same dates and location");
 export type CampsSetting = z.infer<typeof campsSchema>;

@@ -12,7 +12,7 @@ import { getWeekStatus } from '@/lib/camp-weeks';
 import { bookedWeeks, ChildChooser, readChildCount, sameName, saveChildCount, type ChildCount, type PickedChild } from '@/components/ChildPicker';
 import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
-import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
+import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT_NOTE, isFreeWeek } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
@@ -773,7 +773,8 @@ export default function Register() {
   const cartItems = CartManager.getCartItems();
   const cartSubtotal = CartManager.getCartSubtotal();
   const discountAmount = CartManager.getDiscountAmount();
-  const cartTotal = FREE_CHECKOUT ? 0 : CartManager.getCartTotal();
+  const cartTotal = CartManager.getCartTotal();
+  const freeTest = CartManager.isFreeTest();
   const hasDiscount = discountAmount > 0;
 
   const registrationFormBaseUrl = locationData[currentLocation].formUrl;
@@ -945,6 +946,7 @@ export default function Register() {
             <section id="choose-weeks" className="w-full scroll-mt-28">
               <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
               <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
+              {WEEKS.some((week) => isFreeWeek(week.id)) && <p className="-mt-4 mb-8 rounded-lg bg-mist px-4 py-3 text-base"><strong>Testing:</strong> these prices are only for practice. Checkout is free.</p>}
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -1112,7 +1114,7 @@ export default function Register() {
                             ['Student', childName],
                             ['Email', session?.user?.email ?? parentEmail],
                             ...cartItems.map((item) => [item.label, `$${item.price} ${item.paymentType === 'deposit' ? 'deposit' : 'in full'}`]),
-                            ...(cartItems.length > 1 || hasDiscount || FREE_CHECKOUT ? [['Total', `$${cartTotal.toFixed(2)}`]] : []),
+                            ...(cartItems.length > 1 || hasDiscount || freeTest ? [['Total', `$${cartTotal.toFixed(2)}`]] : []),
                           ].map(([label, value], i) => (
                             <div key={i} className="flex flex-wrap justify-between gap-x-6 border-b border-line py-4">
                               <dt>{label}</dt>
@@ -1295,7 +1297,7 @@ export default function Register() {
                   <span className="text-ink">Total:</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="mb-6 text-sm text-ink/75">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
+                <p className="mb-6 text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
                 <div className="mb-6">
                   <p className="text-sm text-ink/75">
                     Want to avoid fees? Pay via Zelle or check — email us at{' '}
@@ -1700,7 +1702,7 @@ export default function Register() {
                       <span className="text-ink font-semibold">Total</span>
                       <span className="text-ink font-bold">${cartTotal.toFixed(2)}</span>
                     </div>
-                    <p className="text-ink/70 text-sm mt-2">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee added at checkout'}</p>
+                    <p className="text-ink/70 text-sm mt-2">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee added at checkout'}</p>
                   </div>
 
                   {/* Proceed Button */}

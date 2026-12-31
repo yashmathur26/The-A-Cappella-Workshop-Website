@@ -1,4 +1,4 @@
-import { applySettings, campYear, isRegistrationOpen, setDevSeason, type PublicSettings } from "@shared/site-settings";
+import { applySettings, campYear, findWeek, isRegistrationOpen, setDevSeason, type PublicSettings } from "@shared/site-settings";
 
 /** `npm run dev` uses last summer's weeks until registration is opened, so signing up can be tested. */
 setDevSeason(import.meta.env.DEV);
@@ -8,7 +8,9 @@ setDevSeason(import.meta.env.DEV);
  * totals say so. Always false in the built site.
  */
 export const FREE_CHECKOUT = import.meta.env.DEV;
-export const FREE_CHECKOUT_NOTE = "Free on this computer for testing. No card needed.";
+export const FREE_CHECKOUT_NOTE = FREE_CHECKOUT ? "Free on this computer for testing. No card needed." : "Free while we're testing. No card needed.";
+/** Nothing is charged for this week: everything on localhost, and practice weeks on the live site. */
+export const isFreeWeek = (weekId: string) => FREE_CHECKOUT || findWeek(weekId)?.pretend === true;
 
 // Set from the admin page's "Weeks & prices". Read these while drawing, not
 // once when a file loads: the saved settings arrive after that.

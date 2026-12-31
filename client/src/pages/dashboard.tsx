@@ -7,7 +7,7 @@ import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
-import { FREE_CHECKOUT, FREE_CHECKOUT_NOTE, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
+import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
 import { FORM_TITLES, formsLeft, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
 
@@ -60,9 +60,9 @@ function Week({ week }: { week: DashboardEnrollment }) {
           </p>
           <p className="mt-1">{dollars(week.paidCents)} deposit paid</p>
           <button type="button" onClick={pay} disabled={busy} className="btn btn-white mt-6 w-full">
-            {busy ? "Opening checkout…" : FREE_CHECKOUT ? "Pay final balance: $0 test" : "Pay final balance"}
+            {busy ? "Opening checkout…" : isFreeWeek(week.weekId) ? "Pay final balance: $0 test" : "Pay final balance"}
           </button>
-          <p className="mt-3 text-base">{FREE_CHECKOUT ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
+          <p className="mt-3 text-base">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
           {error && <p role="alert" className="mt-4 rounded-lg bg-white px-4 py-3 font-bold text-destructive">{error}</p>}
         </>
       )}
