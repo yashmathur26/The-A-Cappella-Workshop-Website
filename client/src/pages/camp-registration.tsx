@@ -9,7 +9,7 @@ import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
-import { bookedWeeks, ChildPicker, sameName, type PickedChild } from '@/components/ChildPicker';
+import { bookedWeeks, CartChild, ChildPicker, sameName, type PickedChild } from '@/components/ChildPicker';
 import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
@@ -1192,6 +1192,8 @@ export default function Register() {
                 )}
               </div>
               
+              {cartItems.length > 0 && <CartChild name={childName.trim() || pickedCamper?.name || ''} />}
+
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
                 <div className="mb-6 space-y-4">
@@ -1392,6 +1394,8 @@ export default function Register() {
                   </div>
                 ))}
               </div>
+
+              <CartChild name={childName.trim() || pickedCamper?.name || ''} />
 
               {/* Contact from form - Mobile */}
               {showForm && (

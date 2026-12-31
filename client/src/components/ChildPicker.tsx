@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { DashboardCamper } from "@shared/parent-forms";
 
 /** "new", or the id of a child who has signed up before. */
@@ -30,5 +31,27 @@ export function ChildPicker({ campers, picked, onPick }: { campers: DashboardCam
         ))}
       </div>
     </fieldset>
+  );
+}
+
+// Kept through the trip to Stripe and back, in this tab only.
+const NEXT_CHILD = "register-another-child";
+export const wantsAnotherChild = () => sessionStorage.getItem(NEXT_CHILD) === "1";
+export const setWantsAnotherChild = (yes: boolean) => (yes ? sessionStorage.setItem(NEXT_CHILD, "1") : sessionStorage.removeItem(NEXT_CHILD));
+
+/** In the cart: which child it's for, and whether another comes after. */
+export function CartChild({ name }: { name: string }) {
+  const [another, setAnother] = useState(wantsAnotherChild);
+  return (
+    <div className="mb-6">
+      {name && <p className="mb-3 break-words text-lg">Signing up <strong className="text-brand">{name}</strong></p>}
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 transition-colors hover:border-brand">
+        <input type="checkbox" checked={another} onChange={(e) => { setAnother(e.target.checked); setWantsAnotherChild(e.target.checked); }} className="mt-1 h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" />
+        <span className="min-w-0">
+          <span className="block font-bold text-brand">I'm signing up another child too</span>
+          <span className="block text-base text-ink/75">{another ? `Pay for ${name || "this child"} first. The next child's sign-up comes right after.` : "You can add them right after you pay."}</span>
+        </span>
+      </label>
+    </div>
   );
 }
