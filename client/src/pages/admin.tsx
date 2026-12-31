@@ -197,11 +197,18 @@ function Admins() {
 const PAYMENT: Record<AdminWeek["status"], string> = { paid: "Paid in full", deposit: "Deposit paid", form_only: "Not paid" };
 const paymentText = (w: AdminWeek) => (w.status === "deposit" ? `${dollars(w.paidCents)} paid, ${dollars(w.dueCents)} due` : w.status === "paid" ? `Paid ${dollars(w.paidCents)}` : "Form filled in, not paid");
 
+/** What the expenses sheet adds: a status the amounts don't show, how they paid, and any code. */
+const SHEET_STATUS: Record<string, string> = { OVERDUE: "Overdue", "INVOICE SENT": "Invoice sent", "FINANCIAL AID": "Financial aid", "1/2 OFF": "1/2 off", CANCELLED: "Cancelled" };
+const sheetText = (w: AdminWeek) => [
+  SHEET_STATUS[w.onSheet?.status ?? ""], w.onSheet?.method && `Paid with ${w.onSheet.method}`, w.code && `Code ${w.code}`, w.onSheet?.movedTo && `On the ${w.onSheet.movedTo} tab of the expenses sheet`,
+].filter(Boolean).join(". ");
+const weekStatus = (s: AdminStudent, status: string) => s.weeks.some((w) => w.onSheet?.status === status);
+
 function StudentDetails({ s }: { s: AdminStudent }) {
   return (
     <div className="space-y-5">
       <Facts rows={[
-        ...s.weeks.map((w): [string, React.ReactNode] => [`${w.location}, ${w.label}`, <>{paymentText(w)}{w.sheetSaysPaid && <span className="block font-bold">The tracker sheet says FULL PAID, but Stripe only has the deposit. Check which is right.</span>}</>]),
+        ...s.weeks.map((w): [string, React.ReactNode] => [`${w.location}, ${w.label}`, <>{paymentText(w)}{sheetText(w) && <span className="block">{sheetText(w)}</span>}{w.sheetSaysPaid && <span className="block font-bold">The tracker sheet says FULL PAID, but Stripe only has the deposit. Check which is right.</span>}</>]),
         ["Parent", s.account?.parentName],
         ["Email", <>{s.emails.map((e, i) => <span key={e}>{i > 0 && ", "}<Mail to={e} /></span>)}</>],
         ["Signed up", s.signedUpAt && day(s.signedUpAt)],
@@ -248,7 +255,7 @@ function Students({ year }: { year: number }) {
   const words = search.trim().toLowerCase();
   const rows = (query.data?.students ?? []).filter((s) =>
     (!words || [s.name, s.account?.parentName ?? "", ...s.emails].some((v) => v.toLowerCase().includes(words))) &&
-    (!week && !status ? true : s.weeks.some((w) => (!week || w.weekId === week) && (!status || (status === "disagree" ? w.sheetSaysPaid : w.status === status)))));
+    (!week && !status ? true : s.weeks.some((w) => (!week || w.weekId === week) && (!status || (status === "disagree" ? w.sheetSaysPaid : status === "OVERDUE" ? w.onSheet?.status === status : w.status === status)))));
 
   return (
     <Load query={query} what="students from Stripe and the tracker sheet">
@@ -260,7 +267,7 @@ function Students({ year }: { year: number }) {
             <label><span className="mb-1.5 block font-bold">Week</span>
               <select value={week} onChange={(e) => setWeek(e.target.value)} className={inputClass}><option value="">All weeks</option>{weeks.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
             <label><span className="mb-1.5 block font-bold">Payment</span>
-              <select value={status} onChange={(e) => setStatus(e.target.value)} className={inputClass}><option value="">Everyone</option>{Object.entries(PAYMENT).map(([id, label]) => <option key={id} value={id}>{label}</option>)}<option value="disagree">Sheet and Stripe disagree</option></select></label>
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className={inputClass}><option value="">Everyone</option>{Object.entries(PAYMENT).map(([id, label]) => <option key={id} value={id}>{label}</option>)}<option value="OVERDUE">Overdue</option><option value="disagree">Sheet and Stripe disagree</option></select></label>
           </div>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-brand pb-3">
             <p className="font-bold">{plural(rows.length, "student")}</p>
@@ -276,7 +283,7 @@ function Students({ year }: { year: number }) {
               const paid = s.weeks.some((w) => w.status !== "form_only");
               return (
                 <Row key={s.id} title={s.name} sub={s.weeks.map((w) => `${w.location}, ${w.label.replace(/, 20\d\d$/, "")}`).join("; ") || "Week not listed"}
-                  side={<><strong>{due ? `${dollars(due)} due` : paid ? "Paid in full" : "Not paid"}</strong><br />{s.account ? s.account.formsAsked === 0 ? "No forms yet" : `${s.account.formsDone} of ${s.account.formsAsked} forms` : "No account yet"}</>}>
+                  side={<><strong>{due ? `${dollars(due)} ${weekStatus(s, "OVERDUE") ? "overdue" : "due"}` : s.weeks.length > 0 && s.weeks.every((w) => w.onSheet?.status === "CANCELLED") ? "Cancelled" : paid ? "Paid in full" : weekStatus(s, "OVERDUE") ? "Not paid, overdue" : "Not paid"}</strong><br />{s.account ? s.account.formsAsked === 0 ? "No forms yet" : `${s.account.formsDone} of ${s.account.formsAsked} forms` : "No account yet"}</>}>
                   <StudentDetails s={s} />
                 </Row>
               );

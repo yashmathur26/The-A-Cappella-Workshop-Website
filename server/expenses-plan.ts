@@ -17,7 +17,7 @@ const RANK: Record<Level, number> = { none: 0, deposit: 1, full: 2 };
 const higher = (a: Level, b: Level) => (RANK[a] >= RANK[b] ? a : b);
 
 /** What Stripe has for one student's week. `net` is dollars after Stripe's fee, or null until Stripe has worked it out. */
-export type Card = { level: Level; net: number | null; refunded: boolean };
+export type Card = { level: Level; net: number | null; refunded: boolean; /** Promo codes used at checkout. */ codes: string[] };
 export type SignupWeek = { weekId: string; paid: Level; card: Card | null; cancelled: boolean; dueCents: number; priceCents: number };
 export type Signup = {
   name: string; emails: string[]; parentName: string; parentEmail: string; studentEmail: string; code: string; notes: string;
@@ -55,6 +55,22 @@ const text = (v: Cell | undefined) => String(v ?? "").trim();
 
 export type WeekRow = Person & { at: number; parent: string; status: string; method: string; net: string; health: string; questionnaire: string };
 export type WeekTab = { tab: Tab; col: Record<"number" | "parent" | "email" | "student" | "studentEmail" | "status" | "method" | "code" | "net" | "health" | "questionnaire" | "notes", number>; head: number; total: number; people: WeekRow[] };
+
+/**
+ * How much of a week a row says is paid. OVERDUE and INVOICE SENT replace
+ * DEPOSIT PAID, so there a payment method or amount means the deposit came in.
+ */
+export function levelOf(row: Pick<WeekRow, "status" | "method" | "net">): Level {
+  if (/^(OVERDUE|INVOICE SENT)$/.test(row.status)) return row.method || Number(row.net.replace(/[$,\s]/g, "")) > 0 ? "deposit" : "none";
+  return classifyPayment(row.status);
+}
+
+/** The last day to pay: what's typed at the top of the tab, or three weeks before camp. Null while the dates aren't decided. */
+export function dueDate(view: WeekTab, week: CampWeekSetting): string | null {
+  const typed = view.tab.rows.slice(0, view.head).flat().map(text).map((c) => c.match(/payments due:.*?([a-z]{3,9})\.? (\d{1,2})/i)).find(Boolean);
+  const at = typed ? Date.parse(`${typed[1]} ${typed[2]}, ${week.start.slice(0, 4)} 12:00 UTC`) : week.name ? NaN : Date.parse(`${week.start}T12:00:00Z`) - 21 * 86_400_000;
+  return Number.isNaN(at) ? null : new Date(at).toISOString().slice(0, 10);
+}
 
 /** Columns are found by heading: they aren't in the same order on every tab. */
 export function readWeekTab(tab: Tab): WeekTab | null {
@@ -304,7 +320,7 @@ export function addPaymentColumn(tab: Tab): SheetRequest[] {
 
 // --- Filling the tabs in -------------------------------------------------
 
-export type PlannedWeek = { week: CampWeekSetting; view: WeekTab; /** Camp hasn't finished, so new sign-ups are added. */ add: boolean };
+export type PlannedWeek = { week: CampWeekSetting; view: WeekTab; /** Payments were due before today. */ late: boolean; /** Camp hasn't finished, so new sign-ups are added. */ add: boolean };
 export type Plan = { requests: SheetRequest[]; /** In plain words, for the log and for checking. */ changes: string[]; /** Things a person should look at. */ notes: string[]; owedCents: number };
 
 /** `ours`: 2027 on, where the website keeps the week tabs. In 2026 people did, so it only fills gaps. */
@@ -316,7 +332,7 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
   const toAdd = new Map<string, { s: Signup; w: SignupWeek }[]>();
   const paymentCol = trackerColumns(tracker.rows[0] ?? []).payment;
   const byId = new Map(weeks.map((w) => [w.week.id, w]));
-  const rowSays = (r: WeekRow | undefined): Level => (r ? classifyPayment(r.status) : "none");
+  const rowSays = (r: WeekRow | undefined): Level => (r ? levelOf(r) : "none");
 
   // Who each row on the week tabs is.
   const rowsOf = new Map<Signup, Map<string, WeekRow>>(signups.map((s) => [s, new Map()]));
@@ -336,6 +352,15 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
     const s = signups.find((x) => !rowsOf.get(x)!.has(w.week.id) && rule(x, row));
     if (s) { rowsOf.get(s)!.set(w.week.id, row); placed.add(row); }
   }
+
+  if (ours) for (const w of weeks) for (const row of w.view.people) {
+    if (!placed.has(row) && !row.emails.length) notes.push(`${row.name} on the ${w.view.tab.title} tab has no parent email. Add it so they show on the admin page and their parent can make an account.`);
+  }
+  /** What they used at checkout, and what they typed on the form if that's different. */
+  const codesOf = (s: Signup, w: SignupWeek) => {
+    const used = w.card?.codes ?? [];
+    return [...used, ...(s.code && !used.some((c) => c.toLowerCase() === s.code.toLowerCase()) ? [s.code] : [])].join(", ");
+  };
 
   for (const s of signups) {
     const rows = rowsOf.get(s)!;
@@ -374,8 +399,16 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
       const canRaise = level === "full" ? ["", "NOT PAID", "DEPOSIT PAID", "INVOICE SENT", "OVERDUE"] : ["", "NOT PAID"];
       const waiting = w.card !== null && w.card.net === null; // Stripe hasn't worked out its fee yet; next time
       const raise = !cancelled && !waiting && RANK[level] > RANK[rowSays(row)] && canRaise.includes(row.status);
-      if (raise) set(row, col.status, level === "full" ? "FULL PAID" : "DEPOSIT PAID", "status");
-      else if (ours && !row.status && !cancelled && level === "none") set(row, col.status, "NOT PAID", "status");
+      let status = row.status;
+      if (raise) status = level === "full" ? "FULL PAID" : "DEPOSIT PAID";
+      else if (ours && !row.status && !cancelled && level === "none") status = "NOT PAID";
+      const { late } = tabWeek ? byId.get(tabWeek)! : here;
+      if (ours && !settled && late && ["NOT PAID", "DEPOSIT PAID", "INVOICE SENT"].includes(status)) {
+        // OVERDUE takes the place of DEPOSIT PAID, so something else has to show there was a deposit.
+        if (level === "deposit" && w.paid === "none" && !row.method && !row.net) notes.push(`${s.name} is late paying the rest for ${tab.title}. Fill in how they paid the deposit, and the website will mark them OVERDUE.`);
+        else status = "OVERDUE";
+      } else if (ours && !settled && !late && status === "OVERDUE" && dueDate(view, byId.get(tabWeek!)!.week)) status = level === "deposit" ? "DEPOSIT PAID" : "NOT PAID"; // the due date moved
+      if (!(ours && cancelled) && status !== row.status) set(row, col.status, status, "status");
 
       const card = w.card;
       if (card && card.net !== null) {
@@ -388,6 +421,8 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
           // Somebody marked it full after a card deposit: the rest came another way, so the amount is theirs.
           const theirs = RANK[rowSays(row)] > RANK[card.level] && !card.refunded;
           if (!row.net || (!theirs && (ours || raise))) set(row, col.net, card.net, "net");
+        } else if (ours && same && level === "full" && card.level === "deposit") {
+          notes.push(`${s.name} is FULL PAID on the ${tab.title} tab, but Net only has their card deposit. Add how the rest was paid, and the new total.`);
         } else if (raise && row.method && !/stripe/i.test(row.method) && Number.isFinite(net)) {
           // A Zelle or check deposit, then the rest by card.
           set(row, col.method, `${row.method}, Stripe`, "method");
@@ -395,9 +430,13 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
         }
       }
       // Paid before their form arrived, or added by hand: fill in what's still blank.
-      if (ours) for (const [c, v, what] of [[col.parent, s.parentName, "parent"], [col.email, s.parentEmail, "parent email"], [col.studentEmail, s.studentEmail, "student email"], [col.code, s.code, "code"], [col.notes, s.notes, "notes"]] as const) {
+      if (ours) for (const [c, v, what] of [[col.parent, s.parentName, "parent"], [col.email, s.parentEmail, "parent email"], [col.studentEmail, s.studentEmail, "student email"], [col.notes, s.notes, "notes"]] as const) {
         if (c >= 0 && v && !text(tab.rows[row.at][c])) set(row, c, v, what);
       }
+      const code = col.code >= 0 ? text(tab.rows[row.at][col.code]) : "";
+      const codes = ours ? codesOf(s, w) : (card?.codes ?? []).join(", ");
+      // Not over something a person typed, only over what came from the form.
+      if (codes && codes !== code && (!code || (ours && code === s.code))) set(row, col.code, codes, "code");
       for (const [done, cell, c, what] of [[s.health, row.health, col.health, "health form"], [s.questionnaire, row.questionnaire, col.questionnaire, "questionnaire"]] as const) {
         if (done && cell.toLowerCase() !== "completed") set(row, c, "Completed", what);
         else if (done === false && !cell && ours && !cancelled) set(row, c, "Not Completed", what);
@@ -420,7 +459,7 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
 
   // New rows last: they move the rows below them.
   for (const [weekId, list] of Array.from(toAdd)) {
-    const { view } = byId.get(weekId)!;
+    const { view, late } = byId.get(weekId)!;
     const { col, tab, head, people } = view;
     const from = (people.length ? people[people.length - 1].at : head) + 1;
     const total = view.total < 0 ? Infinity : view.total;
@@ -448,9 +487,9 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
         const form = (done: boolean | null) => (done === null ? null : done ? "Completed" : "Not Completed");
         write(col.number, lastNumber + i + 1);
         write(col.parent, s.parentName); write(col.email, s.parentEmail); write(col.student, s.name); write(col.studentEmail, s.studentEmail);
-        write(col.status, { full: "FULL PAID", deposit: "DEPOSIT PAID", none: "NOT PAID" }[w.paid]);
+        write(col.status, w.paid === "full" ? "FULL PAID" : late ? "OVERDUE" : w.paid === "deposit" ? "DEPOSIT PAID" : "NOT PAID");
         if (w.card && !w.card.refunded) { write(col.method, "Stripe"); write(col.net, w.card.net); }
-        write(col.code, s.code); write(col.health, form(s.health)); write(col.questionnaire, form(s.questionnaire)); write(col.notes, s.notes);
+        write(col.code, codesOf(s, w)); write(col.health, form(s.health)); write(col.questionnaire, form(s.questionnaire)); write(col.notes, s.notes);
         return { values: cells };
       }),
     } });

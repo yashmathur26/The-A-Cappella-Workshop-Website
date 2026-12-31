@@ -1,4 +1,4 @@
-import { emailPage, smallText, text } from "./email-layout";
+import { codeBlock, emailPage, smallText, text } from "./email-layout";
 import { recordProblem } from "./site-problems";
 import axios from 'axios';
 import nodemailer from 'nodemailer';
@@ -173,7 +173,7 @@ export async function sendBalanceVerificationCode(
 ): Promise<boolean> {
   const html = emailPage(
     text("Enter this code on the Pay Remaining Balance page:")
-      + `<p style="margin:0 0 24px;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:4px">${code}</p>`
+      + codeBlock(code)
       + smallText("It works for 10 minutes. If you didn't ask for it, you can ignore this email."),
     { preview: "It works for 10 minutes.", why: "You're getting this because someone entered this email on our website." },
   );

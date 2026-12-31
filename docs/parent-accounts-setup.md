@@ -15,11 +15,7 @@ Until steps 1 to 4 are done, the site hides the account features and checkout wo
 - Minimum password length: **8**. No character requirements.
 - Email OTP length: **6**. Expiry: 3600 seconds or less.
 
-**Authentication > Emails > Templates**: use codes, not links. In all three templates delete `{{ .ConfirmationURL }}`.
-
-- *Confirm sign up*: `Your code for The A Cappella Workshop is {{ .Token }}`
-- *Magic link*: `Your code for The A Cappella Workshop is {{ .Token }}`
-- *Reset password*: `Your code for The A Cappella Workshop is {{ .Token }}`
+**Authentication > Emails > Templates**: use codes, not links. Open *Confirm sign up*, *Magic link* and *Reset password*. In each, replace the whole body with everything in `docs/code-email.html`, and set the subject to `Your A Cappella Workshop code: {{ .Token }}`.
 
 **Authentication > Emails > SMTP Settings**: turn on custom SMTP. You already send from Brevo, so you don't need Resend:
 

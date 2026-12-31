@@ -69,6 +69,9 @@ export async function loadEveryone(stripe: Stripe, fresh: boolean): Promise<{ da
   return (everyone = { data: await loading, at: Date.now() });
 }
 
+/** Something changed, so the next look is a fresh one. */
+export const forgetEveryone = () => { everyone = null; };
+
 const weekSeason = (weekId: string) => seasonOf(weekId, getCampWeekLabel(weekId));
 const rowSeason = (r: SheetRow) => r.season ?? (Number(r.timestamp.match(/\b20\d\d\b/)?.[0]) || null);
 
@@ -116,6 +119,7 @@ function groupSummer({ results, sheet, people }: Everyone): Omit<AdminStudent, "
       s.weeks.set(h.weekId, {
         weekId: h.weekId, label: h.weekLabel, location: h.locationName, season: seasonOf(h.weekId, h.weekLabel),
         paidCents: h.amountPaidCents, dueCents, signedUpAt: h.signedUpAt, status: dueCents > 0 ? "deposit" : "paid",
+        ...(h.discountCode && { code: h.discountCode }),
         ...(dueCents > 0 && paidOnSheet.has(`${s.id}|${h.weekId}`) && { sheetSaysPaid: true }),
       });
     }
@@ -132,6 +136,11 @@ function groupSummer({ results, sheet, people }: Everyone): Omit<AdminStudent, "
       const label = getCampWeekLabel(weekId);
       s.weeks.set(weekId, { weekId, label, location: getCampLocationName(weekId), season: seasonOf(weekId, label), paidCents: 0, dueCents: 0, signedUpAt: Number.isNaN(at) ? null : new Date(at).toISOString(), status: "form_only" });
     }
+  }
+  // How it says they paid on the week's own tab.
+  for (const { tab, emails, studentName, weekIds } of sheet.rows) {
+    const week = tab && students.get(idOf(emails[0], studentName))?.weeks.get(weekIds[0]);
+    if (week) Object.assign(week, { onSheet: { status: tab.status, method: tab.method, ...(tab.movedTo && { movedTo: tab.movedTo }) } });
   }
   return Array.from(students.values(), (s) => ({ ...s, weeks: Array.from(s.weeks.values()).sort((a, b) => a.weekId.localeCompare(b.weekId)) }))
     .sort((a, b) => a.name.localeCompare(b.name));

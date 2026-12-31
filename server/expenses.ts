@@ -3,11 +3,11 @@ import type Stripe from "stripe";
 import type { AdminExpenses } from "@shared/admin";
 import { healthOf } from "@shared/parent-forms";
 import { campToday, campYear, settings, weekLabel, type CampWeekSetting } from "@shared/site-settings";
-import { forSummer, groupStudents, loadEveryone, loadFormAnswers, onlySummer, type Everyone, type FormAnswers } from "./admin-data";
-import { getWeekFullPriceCents, normalizeChildName, parseTracker, safeParseArray, sessionEmail, sheetUrls } from "./balance";
+import { forgetEveryone, forSummer, groupStudents, loadFormAnswers, onlySummer, type Everyone, type FormAnswers } from "./admin-data";
+import { computeEveryone, getWeekFullPriceCents, normalizeChildName, parseTracker, safeParseArray, sessionEmail, sheetUrls } from "./balance";
 import { groupFamilies } from "./families";
 import {
-  addPaymentColumn, addRevenueLine, dateTab, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
+  addPaymentColumn, addRevenueLine, dateTab, dueDate, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
   type Card, type Level, type PlannedWeek, type Signup,
 } from "./expenses-plan";
 import { formNames } from "./google-forms";
@@ -49,7 +49,8 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
       const key = `${sessionEmail(s)}|${normalizeChildName(item.child_name || item.student_name || md.childName)}|${item.week_id}`;
       const level: Level = refunded ? "none" : !isBalance && item.payment_type === "deposit" ? "deposit" : "full";
       const mine = net === null ? null : (net * (tuition ? amounts[n] / tuition : 1 / items.length)) / 100;
-      cards.set(key, addCards(cards.get(key), { level, net: mine, refunded }));
+      const code = String(md.appliedCode || md.promoCode || md.referralName || "").trim();
+      cards.set(key, addCards(cards.get(key), { level, net: mine, refunded, codes: code ? [code] : [] }));
     });
   }
   return cards;
@@ -58,7 +59,7 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
 function addCards(a: Card | undefined, b: Card): Card {
   if (!a) return b;
   const order: Level[] = ["none", "deposit", "full"];
-  return { level: order[Math.max(order.indexOf(a.level), order.indexOf(b.level))], net: a.net === null || b.net === null ? null : a.net + b.net, refunded: a.refunded && b.refunded };
+  return { level: order[Math.max(order.indexOf(a.level), order.indexOf(b.level))], net: a.net === null || b.net === null ? null : a.net + b.net, refunded: a.refunded && b.refunded, codes: Array.from(new Set([...a.codes, ...b.codes])) };
 }
 
 /** One entry per student for one summer, from Stripe, the sign-up tab and the forms saved here. */
@@ -180,7 +181,8 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
       if (rename) tab = { ...tab, title: tabTitle(week) };
     }
     const view = readWeekTab(tab);
-    if (view) planned.push({ week, view, add: ours && week.end >= campToday() });
+    const due = view && dueDate(view, week);
+    if (view) planned.push({ week, view, add: ours && week.end >= campToday(), late: Boolean(due && due < campToday()) });
     else unreadable.push(tab.title);
   }
 
@@ -240,7 +242,8 @@ async function run() {
   }
   if (!ready.length) return;
   try {
-    const [{ data }, cards, answers] = await Promise.all([loadEveryone(stripe, true), loadCards(stripe), loadFormAnswers(dbAsServer())]);
+    // Without what's typed on the week tabs: planChanges reads those itself.
+    const [data, cards, answers] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer())]);
     // Without every sign-up, someone could look unpaid or missing.
     if (!data.sheet.loaded) throw new Error("a tracker sheet couldn't be read");
     for (const year of ready) {
@@ -250,6 +253,7 @@ async function run() {
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }
     }
+    forgetEveryone(); // the admin page shows the change straight away
   } catch (err) { ready.forEach((year) => failed(year, err)); }
 }
 

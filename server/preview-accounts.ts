@@ -94,7 +94,7 @@ const SAMPLE_STUDENTS: AdminStudent[] = [
     },
   },
   { id: "2", name: "Ben Sample", emails: ["ben.parent@example.com"], signedUpAt: "2026-04-11T15:00:00Z", account: null, weeks: [{ weekId: "nw-wk2", label: "July 13–17, 2026", location: "Newton", season: 2026, paidCents: 60000, dueCents: 0, status: "paid", signedUpAt: "2026-04-11T15:00:00Z" }] },
-  { id: "3", name: "Cleo Sample", emails: ["cleo.parent@example.com"], signedUpAt: "2026-05-20T15:00:00Z", account: null, weeks: [{ weekId: "lex-wk1", label: "July 27–31, 2026", location: "Lexington", season: 2026, paidCents: 0, dueCents: 0, status: "form_only", signedUpAt: "2026-05-20T15:00:00Z" }] },
+  { id: "3", name: "Cleo Sample", emails: ["cleo.parent@example.com"], signedUpAt: "2026-05-20T15:00:00Z", account: null, weeks: [{ weekId: "lex-wk1", label: "July 27–31, 2026", location: "Lexington", season: 2026, paidCents: 0, dueCents: 0, status: "form_only", signedUpAt: "2026-05-20T15:00:00Z", onSheet: { status: "OVERDUE", method: "" } }] },
 ];
 
 export const previewAdmin = (): AdminSource => ({

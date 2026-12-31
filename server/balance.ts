@@ -3,9 +3,11 @@ import { parse } from "csv-parse/sync";
 import { DEPOSIT_DOLLARS } from "@shared/promo";
 import { DEFAULT_CAMPS, findWeek, settings, weekLabel } from "@shared/site-settings";
 import { allFormLinks } from "./site-settings";
+import { findWeekTab, isOnSheet, readWeekTab } from "./expenses-plan";
 import { listTabs, readTabs, sheetsAccount, spreadsheetId } from "./google-sheets";
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { practiceAmounts, testAmounts, testSessions } from "./test-checkout";
+import { tabSignups, type TabRow } from "./week-tabs";
 import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels";
 
 // ---------------------------------------------------------------------------
@@ -303,6 +305,8 @@ export type SheetRow = {
   timestamp: string;
   /** The summer its sheet is for, when it's only one. */
   season: number | null;
+  /** From a week's tab instead of the sign-up tab, with what's typed there. `movedTo`: the tab they're on, when it isn't the week they signed up for. */
+  tab?: { status: string; method: string; netCents: number; movedTo?: string };
 };
 
 /** Who signed up whom, from one payment or one row on the sheet. */
@@ -316,16 +320,16 @@ export type SignupPerson = {
 };
 
 // Retained only as a fallback if a fetch fails — never used to skip a fresh fetch.
-const lastGood = new Map<string, SheetRow[]>();
+const lastGood = new Map<string, { rows: SheetRow[]; tabs: TabRow[] }>();
 
 /** Every summer's tracker sheet, read together: a parent's balance covers all of them. */
-async function getSheetRows(): Promise<{ rows: SheetRow[]; loaded: boolean }> {
+async function getSheetRows(): Promise<{ rows: SheetRow[]; tabs: TabRow[]; loaded: boolean }> {
   const sheets = new Map<string, number[]>();
   for (const [year, { tracker }] of Object.entries(allFormLinks())) {
     if (tracker) sheets.set(sheetUrls(tracker).csv, [...(sheets.get(sheetUrls(tracker).csv) ?? []), Number(year)]);
   }
   const all = await Promise.all(Array.from(sheets, ([csv, years]) => readSheet(csv, years)));
-  return { rows: all.flatMap((s) => s.rows), loaded: all.length > 0 && all.every((s) => s.loaded) };
+  return { rows: all.flatMap((s) => s.rows), tabs: all.flatMap((s) => s.tabs), loaded: all.length > 0 && all.every((s) => s.loaded) };
 }
 
 /** For the admin page: what's wrong with a tracker sheet link, or null. */
@@ -335,7 +339,7 @@ export async function trackerProblem(link: string): Promise<string | null> {
   const account = sheetsAccount();
   if (!account) return 'The website can\'t read this sheet. Share it with "Anyone with the link", and copy the address of the tab with the sign-ups. It needs a "Student Name", "Email Address" and "Payment" column.';
   // A new form's sheet has no PAYMENT column yet; the website adds that itself.
-  const cols = trackerColumns((await readPrivately(csv).catch(() => null))?.[0] ?? []);
+  const cols = trackerColumns((await readPrivately(csv, []).catch(() => null))?.rows[0] ?? []);
   if (cols.student >= 0 && (cols.email >= 0 || cols.parentEmail >= 0)) return null;
   return `The website can't read this sheet. Press Share on the sheet, add ${account} as an Editor, and copy the address of the tab with the sign-ups. It needs a "Student Name" and "Email Address" column.`;
 }
@@ -386,22 +390,31 @@ export function parseTracker(rows: unknown[][], years: number[]): SheetRow[] | n
 }
 
 /** Through the website's own Google account, so the sheet doesn't have to be public. */
-async function readPrivately(csv: string): Promise<unknown[][] | null> {
+async function readPrivately(csv: string, years: number[]): Promise<{ rows: unknown[][]; tabs: TabRow[] } | null> {
   const id = spreadsheetId(csv);
   if (!sheetsAccount() || !id) return null;
   const gid = Number(csv.match(/[?&]gid=(\d+)/)?.[1] ?? 0);
-  const tab = (await listTabs(id)).find((t) => t.id === gid);
-  return tab ? (await readTabs(id, [tab], true))[0].rows : null;
+  const all = await listTabs(id);
+  const tracker = all.find((t) => t.id === gid);
+  if (!tracker) return null;
+  const weeks = settings.camps.weeks.filter((w) => isOnSheet(w) && years.includes(Number(w.start.slice(0, 4))))
+    .flatMap((week) => { const info = findWeekTab(all, week); return info ? [{ week, info }] : []; });
+  const [signups, ...tabs] = await readTabs(id, [tracker, ...weeks.map((w) => w.info)], true);
+  return {
+    rows: signups.rows,
+    tabs: weeks.flatMap(({ week, info }, i) => (readWeekTab(tabs[i])?.people ?? []).map((row) => ({ weekId: week.id, title: info.title, year: Number(week.start.slice(0, 4)), row }))),
+  };
 }
 
-async function readSheet(csv: string, years: number[]): Promise<{ rows: SheetRow[]; loaded: boolean }> {
-  const old = () => ({ rows: lastGood.get(csv) ?? [], loaded: false });
+async function readSheet(csv: string, years: number[]): Promise<{ rows: SheetRow[]; tabs: TabRow[]; loaded: boolean }> {
+  const old = () => ({ rows: [], tabs: [], ...lastGood.get(csv), loaded: false });
   try {
     // Not shared with the website's account yet: the public link may still work.
-    let rows = await readPrivately(csv).catch((err) => {
+    const read = await readPrivately(csv, years).catch((err) => {
       console.warn(`[balance] tracker sheet not read privately: ${err instanceof Error ? err.message : err}`);
       return null;
     });
+    let rows = read?.rows;
     if (!rows) {
       // Cache-buster: Google's published CSV is CDN-cached (~5 min); a fresh query
       // string forces the newest copy so newly-added rows appear right away.
@@ -417,8 +430,9 @@ async function readSheet(csv: string, years: number[]): Promise<{ rows: SheetRow
     // Google answers with a sign-in page, not an error, when a sheet is private.
     const parsed = parseTracker(rows, years);
     if (!parsed) return old();
-    lastGood.set(csv, parsed);
-    return { rows: parsed, loaded: true };
+    const good = { rows: parsed, tabs: read?.tabs ?? [] };
+    lastGood.set(csv, good);
+    return { ...good, loaded: true };
   } catch (err) {
     console.error("[balance] failed to load tracker sheet:", err);
     return old();
@@ -429,10 +443,16 @@ type BalanceSources = { sessions: Stripe.Checkout.Session[]; sheet: { rows: Shee
 
 export const loadSessions = async (stripe: Stripe) => [...(await getAllPaidSessions(stripe)), ...testSessions()];
 
+/** Everything on record. `withTabs`: also what's typed on the week tabs. */
+async function loadSources(stripe: Stripe, withTabs = true): Promise<BalanceSources> {
+  const [sessions, { rows, tabs, loaded }] = await Promise.all([loadSessions(stripe), getSheetRows()]);
+  return { sessions, sheet: { rows: withTabs && tabs.length ? [...rows, ...tabSignups(tabs, signupPeople(sessions, rows))] : rows, loaded } };
+}
+
 /** Every family on record, worked out exactly as their own balance page does it. */
-export async function computeEveryone(stripe: Stripe) {
-  const [sessions, sheet] = await Promise.all([loadSessions(stripe), getSheetRows()]);
-  const sources: BalanceSources = { sessions, sheet };
+export async function computeEveryone(stripe: Stripe, withTabs = true) {
+  const sources = await loadSources(stripe, withTabs);
+  const { sessions, sheet } = sources;
   const emails = Array.from(new Set([...sessions.map(sessionEmail), ...sheet.rows.flatMap((r) => r.emails)])).filter(Boolean);
   const results: BalanceResult[] = [];
   const queue = [...emails];
@@ -440,7 +460,11 @@ export async function computeEveryone(stripe: Stripe) {
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let email = queue.shift(); email; email = queue.shift()) results.push(await computeOutstandingForEmail(stripe, email, sources));
   }));
-  const people: SignupPerson[] = sheet.rows.map((r) => ({ child: r.studentName, parents: [r.parentName].filter(Boolean), emails: r.emails, weekIds: r.weekIds, card: false, studentEmail: r.studentEmail.toLowerCase(), season: r.season }));
+  return { results, sheet, people: signupPeople(sessions, sheet.rows) };
+}
+
+function signupPeople(sessions: Stripe.Checkout.Session[], rows: SheetRow[]): SignupPerson[] {
+  const people: SignupPerson[] = rows.map((r) => ({ child: r.studentName, parents: [r.parentName].filter(Boolean), emails: r.emails, weekIds: r.weekIds, card: false, studentEmail: r.studentEmail.toLowerCase(), season: r.season }));
   for (const s of sessions) {
     const md = s.metadata ?? {};
     const parents = [md.parentName, s.customer_details?.name].filter((n): n is string => Boolean(n));
@@ -454,7 +478,7 @@ export async function computeEveryone(stripe: Stripe) {
       ...(md.formEmail && { alsoEmails: [String(md.formEmail).trim().toLowerCase()] }),
     }));
   }
-  return { results, sheet, people };
+  return people;
 }
 
 /**
@@ -502,7 +526,8 @@ export async function computeOutstandingForEmail(
   };
 
   // 1) Stripe — read the ACTUAL amount charged per week (reflects discounts) ---
-  const sessions = sources?.sessions ?? (await loadSessions(stripe));
+  const { sessions, sheet } = sources ?? (await loadSources(stripe));
+  const refundedKeys = new Set<string>(); // regKeys with a payment that was given back in full
   for (const s of sessions) {
     if (sessionEmail(s) !== email) continue;
     sawStripe = true;
@@ -525,6 +550,7 @@ export async function computeOutstandingForEmail(
     // the session as if it never happened so it can't inflate the amount paid or
     // mark a week as settled.
     if (grossAmounts.some((a) => a > 0) && amounts.every((a) => a === 0)) {
+      for (const i of safeParseArray(md.paymentType === "balance" ? md.balance_items_json : md.items_json)) refundedKeys.add(regKey(i?.child_name || i?.student_name || md.childName, String(i?.week_id ?? "")));
       continue;
     }
 
@@ -597,9 +623,31 @@ export async function computeOutstandingForEmail(
     return exact;
   };
 
-  const { rows: sheetRows, loaded: sheetLoaded } = sources?.sheet ?? (await getSheetRows());
+  const { rows: sheetRows, loaded: sheetLoaded } = sheet;
+  const paidInFullByCard = new Set(Array.from(settledKeys));
+  const settledOnTab = new Set<string>(); // regKeys whose week tab says nothing more is owed
+  // The sign-up tab has one status for all of a row's weeks, so each week's own tab knows better.
+  const readTab = (row: SheetRow, tab: NonNullable<SheetRow["tab"]>) => {
+    const key = resolveSheetKey(row.studentName, row.weekIds[0]);
+    const cardOnly = /^stripe$/i.test(tab.method);
+    if (cardOnly && refundedKeys.has(key)) return false; // written before the refund
+    if (tab.status === "CANCELLED") settledOnTab.add(key);
+    else if (tab.status === "FINANCIAL AID" || (classifyPayment(row.payment) === "full" && !paidInFullByCard.has(key))) {
+      noteReg(key, row.studentName, row.weekIds[0], NaN);
+      const discount = discountByKey.get(key) ?? 0;
+      const price = (priceByKey.get(key) ?? getWeekFullPriceCents(row.weekIds[0])) - discount;
+      const already = paidByKey.get(key) ?? 0;
+      // Net is what came in, unless part of it was by card and has Stripe's fee taken off.
+      const typed = !/stripe/i.test(tab.method) && !stripeKeys.has(key) ? tab.netCents : 0;
+      paidByKey.set(key, typed || (tab.status === "FINANCIAL AID" ? already : Math.max(already, price)));
+      settledKeys.add(key);
+      settledOnTab.add(key);
+    }
+    return true;
+  };
   for (const row of sheetRows) {
     if (!row.emails.includes(email)) continue;
+    if (row.tab && !readTab(row, row.tab)) continue;
     sawSheet = true;
     if (row.studentName && !studentName) studentName = row.studentName;
     const ts = Date.parse(row.timestamp);
@@ -657,6 +705,7 @@ export async function computeOutstandingForEmail(
   for (const key of Array.from(allKeys)) {
     const code = codeByKey.get(key);
     const discountCents = discountByKey.get(key) ?? 0;
+    if (settledOnTab.has(key)) continue;
     // Discounted but amount unknown → trust settled, don't invent a balance.
     if (code && discountCents === 0 && settledKeys.has(key)) continue;
     const weekId = weekOf(key);
