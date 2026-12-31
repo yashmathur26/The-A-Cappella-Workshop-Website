@@ -1,6 +1,7 @@
 import type { CampWeekSetting } from "@shared/site-settings";
 import { isShown, LOCATIONS, weekLabel } from "@shared/site-settings";
 import { classifyPayment, namesLikelySame, normalizeChildName, trackerColumns, type SheetRow } from "./balance";
+import { sameParent } from "./families";
 import type { Cell, SheetRequest, Tab } from "./google-sheets";
 
 /**
@@ -52,7 +53,7 @@ const HEADINGS = ["", "Parent Name", "Parent Email", "Student Name", "Student Em
 const letter = (col: number) => String.fromCharCode(65 + col);
 const text = (v: Cell | undefined) => String(v ?? "").trim();
 
-export type WeekRow = Person & { at: number; status: string; method: string; net: string; health: string; questionnaire: string };
+export type WeekRow = Person & { at: number; parent: string; status: string; method: string; net: string; health: string; questionnaire: string };
 export type WeekTab = { tab: Tab; col: Record<"number" | "parent" | "email" | "student" | "studentEmail" | "status" | "method" | "code" | "net" | "health" | "questionnaire" | "notes", number>; head: number; total: number; people: WeekRow[] };
 
 /** Columns are found by heading: they aren't in the same order on every tab. */
@@ -73,7 +74,7 @@ export function readWeekTab(tab: Tab): WeekTab | null {
     if (!get(col.student) && r.some((c) => /^total/i.test(text(c)))) { total = at; return; }
     if (!get(col.student) && !get(col.email)) return;
     people.push({
-      at, name: get(col.student), emails: get(col.email).toLowerCase().split(/[\s,;]+/).filter((e) => e.includes("@")),
+      at, name: get(col.student), parent: get(col.parent), emails: get(col.email).toLowerCase().split(/[\s,;]+/).filter((e) => e.includes("@")),
       status: get(col.status).toUpperCase(), method: get(col.method), net: get(col.net), health: get(col.health), questionnaire: get(col.questionnaire),
     });
   });
@@ -195,7 +196,9 @@ const REGISTERED = (w: Shown) => `COUNTIFS(${below(w, w.view.col.student)},"<>",
 function studentCount(weeks: Shown[]): string {
   const stack = (get: (v: WeekTab) => number) => `{${weeks.map((w) => below(w, get(w.view))).join(";")}}`;
   const names = stack((v) => v.col.student), states = stack((v) => v.col.status);
-  return `=IFERROR(COUNTUNIQUE(FILTER(${names},${names}<>"",${states}<>"CANCELLED")),0)`;
+  const emails = stack((v) => v.col.email);
+  // With the parent's email, so two students with the same name count as two.
+  return `=IFERROR(COUNTUNIQUE(FILTER(ARRAYFORMULA(LOWER(TRIM(${names})&"|"&TRIM(${emails}))),${names}<>"",${states}<>"CANCELLED")),0)`;
 }
 
 const rowOf = (tab: Tab, col: number, label: RegExp) => tab.rows.findIndex((r) => label.test(text(r[col])));
@@ -317,12 +320,21 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
 
   // Who each row on the week tabs is.
   const rowsOf = new Map<Signup, Map<string, WeekRow>>(signups.map((s) => [s, new Map()]));
-  for (const w of weeks) {
-    for (const row of w.view.people) {
-      const free = (s: Signup) => !rowsOf.get(s)!.has(w.week.id) && samePerson(s, row);
-      const s = signups.find((s) => free(s) && normalizeChildName(s.name) === normalizeChildName(row.name)) ?? signups.find(free);
-      if (s) rowsOf.get(s)!.set(w.week.id, row);
-    }
+  const sharesEmail = (s: Signup, row: WeekRow) => s.emails.some((e) => row.emails.includes(e));
+  const sameName = (s: Signup, row: WeekRow) => normalizeChildName(s.name) === normalizeChildName(row.name);
+  // Surest first, so of two students with the same name each gets their own row.
+  const rules: ((s: Signup, row: WeekRow) => boolean)[] = [
+    (s, row) => sameName(s, row) && sharesEmail(s, row),
+    (s, row) => samePerson(s, row) && sharesEmail(s, row),
+    (s, row) => sameName(s, row) && samePerson(s, row) && sameParent(s.parentName, row.parent),
+    // Typed by hand with an email or parent the website doesn't know. Not when the name could be either of two students.
+    (s, row) => sameName(s, row) && samePerson(s, row) && (!row.emails.length || !row.parent || !s.parentName || !ours) && signups.filter((x) => sameName(x, row)).length === 1,
+  ];
+  const placed = new Set<WeekRow>();
+  for (const rule of rules) for (const w of weeks) for (const row of w.view.people) {
+    if (placed.has(row)) continue;
+    const s = signups.find((x) => !rowsOf.get(x)!.has(w.week.id) && rule(x, row));
+    if (s) { rowsOf.get(s)!.set(w.week.id, row); placed.add(row); }
   }
 
   for (const s of signups) {

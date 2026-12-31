@@ -3,8 +3,9 @@ import type Stripe from "stripe";
 import type { AdminExpenses } from "@shared/admin";
 import { healthOf } from "@shared/parent-forms";
 import { campToday, campYear, settings, weekLabel, type CampWeekSetting } from "@shared/site-settings";
-import { groupStudents, loadEveryone, loadFormAnswers, onlySummer, type Everyone, type FormAnswers } from "./admin-data";
-import { getWeekFullPriceCents, normalizeChildName, parseTracker, safeParseArray, sheetUrls } from "./balance";
+import { forSummer, groupStudents, loadEveryone, loadFormAnswers, onlySummer, type Everyone, type FormAnswers } from "./admin-data";
+import { getWeekFullPriceCents, normalizeChildName, parseTracker, safeParseArray, sessionEmail, sheetUrls } from "./balance";
+import { groupFamilies } from "./families";
 import {
   addPaymentColumn, addRevenueLine, dateTab, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
   type Card, type Level, type PlannedWeek, type Signup,
@@ -25,7 +26,7 @@ import { dbAsServer, hasSupabaseKeys } from "./supabase";
 /** From this summer on, the website makes the week tabs and keeps them. Before it, people did. */
 const FIRST_AUTOMATIC_YEAR = 2027;
 
-/** What Stripe has for each "<child>|<week>", after its fees and any refunds. */
+/** What Stripe has for each "<email>|<child>|<week>", after its fees and any refunds. */
 export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
   const cards = new Map<string, Card>();
   const list = stripe.checkout.sessions.list({ limit: 100, expand: ["data.line_items", "data.payment_intent.latest_charge.balance_transaction"] });
@@ -45,7 +46,7 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
     const refunded = tuition > 0 && back >= tuition;
     const net = free || !s.amount_total ? 0 : fee ? fee.net - back : null;
     items.forEach((item, n) => {
-      const key = `${normalizeChildName(item.child_name || item.student_name || md.childName)}|${item.week_id}`;
+      const key = `${sessionEmail(s)}|${normalizeChildName(item.child_name || item.student_name || md.childName)}|${item.week_id}`;
       const level: Level = refunded ? "none" : !isBalance && item.payment_type === "deposit" ? "deposit" : "full";
       const mine = net === null ? null : (net * (tuition ? amounts[n] / tuition : 1 / items.length)) / 100;
       cards.set(key, addCards(cards.get(key), { level, net: mine, refunded }));
@@ -61,12 +62,17 @@ function addCards(a: Card | undefined, b: Card): Card {
 }
 
 /** One entry per student for one summer, from Stripe, the sign-up tab and the forms saved here. */
-export function buildSignups(everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, year: number, weekIds: Set<string>): Signup[] {
+export function buildSignups(all: Everyone, cards: Map<string, Card>, answers: FormAnswers, year: number, weekIds: Set<string>): Signup[] {
+  const everyone = forSummer(all, year);
+  const families = groupFamilies(everyone.people);
   const forms = formNames(year);
   type Draft = Signup & { names: string[] };
   const list: Draft[] = [];
   const draftFor = (name: string, emails: string[]): Draft => {
-    let s = list.find((x) => normalizeChildName(x.name) === normalizeChildName(name) && samePerson(x, { name, emails })) ?? list.find((x) => samePerson(x, { name, emails }));
+    // Two children can have the same name, so it has to be the same family too.
+    const family = (x: Draft) => (x.emails.length && emails.length ? families.same(x.emails[0], emails[0]) : false);
+    let s = list.find((x) => family(x) && normalizeChildName(x.name) === normalizeChildName(name)) ?? list.find((x) => family(x) && samePerson(x, { name, emails }))
+      ?? (emails.length ? undefined : list.find((x) => normalizeChildName(x.name) === normalizeChildName(name)));
     if (!s) list.push((s = { name, names: [], emails: [], parentName: "", parentEmail: "", studentEmail: "", code: "", notes: "", health: null, questionnaire: null, weeks: [], rows: [] }));
     if (!s.names.includes(name)) s.names.push(name);
     for (const e of emails) if (!s.emails.includes(e)) s.emails.push(e);
@@ -105,7 +111,7 @@ export function buildSignups(everyone: Everyone, cards: Map<string, Card>, answe
       questionnaire: forms.includes("questionnaire") ? rows.some((f) => Boolean(f.questionnaire)) : null,
       weeks: s.weeks.map((w) => {
         const asked = s.rows.filter((r) => r.weekIds.includes(w.weekId));
-        const card = Array.from(new Set(keys)).map((k) => cards.get(`${k}|${w.weekId}`)).filter((c) => c !== undefined).reduce<Card | undefined>(addCards, undefined);
+        const card = s.emails.flatMap((e) => Array.from(new Set(keys)).map((k) => cards.get(`${e}|${k}|${w.weekId}`))).filter((c) => c !== undefined).reduce<Card | undefined>(addCards, undefined);
         return {
           ...w, cancelled: asked.length > 0 && asked.every((r) => r.payment.includes("CANCEL")),
           card: card ? { ...card, net: card.net === null ? null : Math.round(card.net * 100) / 100 } : null,

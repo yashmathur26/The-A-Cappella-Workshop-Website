@@ -299,10 +299,19 @@ export type SheetRow = {
   code: string;
   notes: string;
   timestamp: string;
+  /** The summer its sheet is for, when it's only one. */
+  season: number | null;
 };
 
 /** Who signed up whom, from one payment or one row on the sheet. */
-export type SignupPerson = { child: string; parents: string[]; emails: string[] };
+export type SignupPerson = {
+  child: string; parents: string[]; emails: string[];
+  weekIds: string[]; /** From a card payment, not the sheet. */ card: boolean;
+  /** Typed on the form by someone who then paid from their account's email. Never used to find or email anyone. */
+  alsoEmails?: string[];
+  /** The student's own, from the form. */ studentEmail?: string;
+  /** For a row with no week on it. */ season: number | null;
+};
 
 // Retained only as a fallback if a fetch fails — never used to skip a fresh fetch.
 const lastGood = new Map<string, SheetRow[]>();
@@ -368,6 +377,7 @@ export function parseTracker(rows: unknown[][], years: number[]): SheetRow[] | n
       code: cell(col.code),
       notes: cell(col.notes),
       timestamp: cell(col.timestamp),
+      season: years.length === 1 ? years[0] : null,
     });
   });
   return parsed;
@@ -428,12 +438,19 @@ export async function computeEveryone(stripe: Stripe) {
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let email = queue.shift(); email; email = queue.shift()) results.push(await computeOutstandingForEmail(stripe, email, sources));
   }));
-  const people: SignupPerson[] = sheet.rows.map((r) => ({ child: r.studentName, parents: [r.parentName].filter(Boolean), emails: r.emails }));
+  const people: SignupPerson[] = sheet.rows.map((r) => ({ child: r.studentName, parents: [r.parentName].filter(Boolean), emails: r.emails, weekIds: r.weekIds, card: false, studentEmail: r.studentEmail.toLowerCase(), season: r.season }));
   for (const s of sessions) {
     const md = s.metadata ?? {};
     const parents = [md.parentName, s.customer_details?.name].filter((n): n is string => Boolean(n));
-    const children = new Set(safeParseArray(md.items_json).map((i) => String(i?.student_name || md.childName || "").trim()));
-    children.forEach((child) => people.push({ child, parents, emails: [sessionEmail(s)].filter(Boolean) }));
+    const byChild = new Map<string, string[]>();
+    for (const i of [...safeParseArray(md.items_json), ...safeParseArray(md.balance_items_json)]) {
+      const child = String(i?.student_name || i?.child_name || md.childName || "").trim();
+      byChild.set(child, [...(byChild.get(child) ?? []), String(i?.week_id ?? "")].filter(Boolean));
+    }
+    byChild.forEach((weekIds, child) => people.push({
+      child, parents, emails: [sessionEmail(s)].filter(Boolean), weekIds, card: true, season: null,
+      ...(md.formEmail && { alsoEmails: [String(md.formEmail).trim().toLowerCase()] }),
+    }));
   }
   return { results, sheet, people };
 }

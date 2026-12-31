@@ -183,6 +183,8 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
   );
 }
 
+const weekNames = (c: DashboardCamper) => currentWeeks(c).map((w) => w.weekLabel.replace(/, \d{4}$/, "")).join(", ");
+
 function CamperView({ camper, names }: { camper: DashboardCamper; names: FormName[] }) {
   const weeks = currentWeeks(camper);
   const past = camper.enrollments.filter((e) => e.isPast && e.balanceDueCents === 0);
@@ -193,14 +195,17 @@ function CamperView({ camper, names }: { camper: DashboardCamper; names: FormNam
       {weeks.length > 0 && (
         <div className={hasForms ? "grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-16" : "max-w-xl"}>
           <section aria-label="Weeks and payments" className={hasForms ? "lg:order-2" : ""}>
-            <ul className="overflow-hidden rounded-xl bg-brand text-white lg:sticky lg:top-28">
+            <div className="lg:sticky lg:top-28">
+            <ul className="overflow-hidden rounded-xl bg-brand text-white">
               {weeks.map((w) => <Week key={w.id} week={w} />)}
             </ul>
+            {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-4 inline-block py-2 font-bold text-brand underline">Add a week for {camper.name.split(" ")[0]}</Link>}
+            </div>
           </section>
           {hasForms && <Forms camper={camper} names={names} />}
         </div>
       )}
-      {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href="/camp-registration" className="btn">Register now</Link>}
+      {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="btn">Register {camper.name.split(" ")[0]} for camp</Link>}
       {past.length > 0 && (
         <Disclosure title="Past weeks" className={weeks.length > 0 || WEEKS_ANNOUNCED ? "mt-14" : ""} startOpen={weeks.length === 0}>
           <ul className="space-y-2 pb-6">
@@ -423,13 +428,15 @@ export default function Dashboard() {
                         className={`border-l-4 py-1 pl-4 text-left transition-colors sm:border-b-4 sm:border-l-0 sm:pb-3 sm:pl-0 ${on ? "border-brand text-brand" : "border-transparent text-ink/70 hover:text-brand"}`}
                       >
                         <span className="display block break-words text-3xl lg:text-4xl">{c.name}</span>
-                        <span className="mt-1 block text-lg text-ink">{summary(c, names)}</span>
+                        {weekNames(c) && <span className="mt-1 block text-lg text-ink">{weekNames(c)}</span>}
+                        <span className="block text-lg text-ink">{summary(c, names)}</span>
                       </button>
                     );
                   })}
                 </div>
               </>
             )}
+            {WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="btn btn-line mt-8">Register another child</Link>}
           </header>
           <CamperView key={camper.id} camper={camper} names={names} />
         </>

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter';
 import { GuestAccount } from '@/components/GuestAccount';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { CartManager } from '@/lib/cart';
+import { WEEKS_ANNOUNCED } from '@/lib/season';
 import { useSession } from '@/lib/session';
 
 // view=parent, so an admin who signs up a child isn't sent to the admin page.
@@ -34,6 +35,8 @@ export default function Status() {
     // Clear cart on successful payment
     if (success) {
       CartManager.clearCart();
+      // The next child's form is a new one.
+      localStorage.removeItem('registration-session-id');
       console.log('🛒 Cart cleared after successful payment');
       
       // Force navigation to update cart count immediately
@@ -80,6 +83,7 @@ export default function Status() {
 
           <div className="mt-10 flex flex-col gap-3 sm:flex-row">
             {session?.user && !asGuest && <Link href={ACCOUNT} className="btn">Go to my account</Link>}
+            {WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="btn btn-line">Register another child</Link>}
             <Link href="/" className={session?.configured ? 'btn btn-line' : 'btn'}>Return to Home</Link>
           </div>
           {goingToAccount && (

@@ -28,8 +28,8 @@ function fromCart(view: FormView, cart: CartItem[]): FormAnswers {
 }
 
 /** The location's registration Google Form in our design. Falls back to the Google Form itself. */
-export function RegistrationForm({ location, cart, parent, onDone, onUseGoogle }: {
-  location: FormLocation; cart: CartItem[]; parent: { email: string; name: string };
+export function RegistrationForm({ location, cart, parent, child, onDone, onUseGoogle }: {
+  location: FormLocation; cart: CartItem[]; parent: { email: string; name: string }; /** A child who has signed up before, to save typing. */ child?: string;
   onDone: (contact: RegistrationContact) => void; onUseGoogle: () => void;
 }) {
   const { data: view, isError } = useQuery<FormView>({
@@ -48,6 +48,7 @@ export function RegistrationForm({ location, cart, parent, onDone, onUseGoogle }
   const initial: FormAnswers = {};
   if (parent.email) initial[email.id] = { values: [parent.email] };
   if (parent.name && parentName) initial[parentName.id] = { values: [parent.name] };
+  if (child) initial[student.id] = { values: [child] };
   const first = (answers: FormAnswers, id?: string) => (id ? answers[id]?.values[0]?.trim() : "") ?? "";
 
   return (

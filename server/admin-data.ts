@@ -4,7 +4,8 @@ import { formsLeft, healthOf } from "@shared/parent-forms";
 import { isShown, LOCATIONS } from "@shared/site-settings";
 import { getCampLocationName, getCampWeekLabel } from "@shared/camp-week-labels";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { classifyPayment, computeEveryone, normalizeChildName } from "./balance";
+import { classifyPayment, computeEveryone, normalizeChildName, type SheetRow } from "./balance";
+import { groupFamilies } from "./families";
 import { formNames } from "./google-forms";
 import { seasonOf } from "./parent-sync";
 import { dbAsServer } from "./supabase";
@@ -68,23 +69,35 @@ export async function loadEveryone(stripe: Stripe, fresh: boolean): Promise<{ da
   return (everyone = { data: await loading, at: Date.now() });
 }
 
-/** One entry per student, from the same Stripe and tracker-sheet records the balance page uses. */
-export function groupStudents({ results, sheet }: Everyone): Omit<AdminStudent, "account">[] {
-  // Two parents on one sheet row are one family, so their child is listed once.
-  const family = new Map<string, string>();
-  const root = (e: string): string => { const up = family.get(e) ?? e; return up === e ? e : root(up); };
-  for (const r of sheet.rows) for (const e of r.emails) family.set(root(e), root(r.emails[0]));
+const weekSeason = (weekId: string) => seasonOf(weekId, getCampWeekLabel(weekId));
+const rowSeason = (r: SheetRow) => r.season ?? (Number(r.timestamp.match(/\b20\d\d\b/)?.[0]) || null);
 
-  const paidOnSheet = new Set(sheet.rows.filter((r) => classifyPayment(r.payment) === "full")
-    .flatMap((r) => r.weekIds.map((w) => `${normalizeChildName(r.studentName)}|${w}`)));
+/** Only one summer's records. Summers are kept completely apart, even for a family who comes back. */
+export function forSummer(everyone: Everyone, year: number): Everyone {
+  const mine = (weekId: string) => weekSeason(weekId) === year;
+  return {
+    results: everyone.results.map((r) => ({ ...r, history: r.history.filter((h) => mine(h.weekId)), items: r.items.filter((i) => mine(i.weekId)) })).filter((r) => r.history.length),
+    sheet: { ...everyone.sheet, rows: everyone.sheet.rows.filter((r) => (r.weekIds.length ? r.weekIds.some(mine) : rowSeason(r) === year)).map((r) => ({ ...r, weekIds: r.weekIds.filter(mine) })) },
+    people: everyone.people.filter((p) => (p.weekIds.length ? p.weekIds.some(mine) : p.season === year)).map((p) => ({ ...p, weekIds: p.weekIds.filter(mine) })),
+  };
+}
+
+/** One entry per student per summer, from the same Stripe and tracker-sheet records the balance page uses. */
+export function groupStudents(everyone: Everyone): Omit<AdminStudent, "account">[] {
+  const years = new Set([...everyone.results.flatMap((r) => r.history.map((h) => weekSeason(h.weekId))), ...everyone.sheet.rows.flatMap((r) => (r.weekIds.length ? r.weekIds.map(weekSeason) : rowSeason(r) ?? []))]);
+  return Array.from(years).sort((a, b) => a - b).flatMap((year) => groupSummer(forSummer(everyone, year)).map((s) => ({ ...s, id: `${year}|${s.id}` })));
+}
+
+function groupSummer({ results, sheet, people }: Everyone): Omit<AdminStudent, "account">[] {
+  const families = groupFamilies(people);
+  const idOf = (email: string, name: string) => `${families.of(email)}|${normalizeChildName(name)}`;
+  const paidOnSheet = new Set(sheet.rows.filter((r) => classifyPayment(r.payment) === "full" && r.emails.length)
+    .flatMap((r) => r.weekIds.map((w) => `${idOf(r.emails[0], r.studentName)}|${w}`)));
 
   type Draft = Omit<AdminStudent, "account" | "weeks"> & { weeks: Map<string, AdminWeek> };
   const students = new Map<string, Draft>();
   const studentFor = (email: string, name: string) => {
-    // Parents often pay from one email and fill the form in with another, so the
-    // same full name is one student. A first name alone isn't enough for that.
-    const key = normalizeChildName(name);
-    const id = key.includes(" ") ? key : `${root(email)}|${key}`;
+    const id = idOf(email, name);
     let s = students.get(id);
     if (!s) students.set(id, (s = { id, name: name || "Name not given", emails: [], signedUpAt: null, weeks: new Map() }));
     if (!s.emails.includes(email)) s.emails.push(email);
@@ -103,7 +116,7 @@ export function groupStudents({ results, sheet }: Everyone): Omit<AdminStudent, 
       s.weeks.set(h.weekId, {
         weekId: h.weekId, label: h.weekLabel, location: h.locationName, season: seasonOf(h.weekId, h.weekLabel),
         paidCents: h.amountPaidCents, dueCents, signedUpAt: h.signedUpAt, status: dueCents > 0 ? "deposit" : "paid",
-        ...(dueCents > 0 && paidOnSheet.has(`${normalizeChildName(h.studentName)}|${h.weekId}`) && { sheetSaysPaid: true }),
+        ...(dueCents > 0 && paidOnSheet.has(`${s.id}|${h.weekId}`) && { sheetSaysPaid: true }),
       });
     }
   }

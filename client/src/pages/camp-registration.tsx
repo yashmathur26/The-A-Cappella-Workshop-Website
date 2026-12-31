@@ -9,6 +9,9 @@ import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
+import { bookedWeeks, ChildPicker, sameName, type PickedChild } from '@/components/ChildPicker';
+import { api } from '@/lib/session';
+import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
 import { goToLoginBeforePaying, isGuestCheckout, rememberGuestEmail, takeResumeDetails } from '@/lib/checkout-resume';
@@ -108,6 +111,15 @@ export default function Register() {
   const [isResuming, setIsResuming] = useState(false);
   const [isGuest] = useState(isGuestCheckout);
   const { data: session } = useSession();
+  // Children this parent has signed up before. The page works the same without them.
+  const { data: family } = useQuery<DashboardData>({
+    queryKey: ['/api/parent/dashboard'], queryFn: () => api('GET', '/api/parent/dashboard'), enabled: Boolean(session?.user) && WEEKS_ANNOUNCED, retry: false,
+  });
+  const campers = family?.campers ?? [];
+  // From "Register another child" and "Add a week" on the dashboard.
+  const [child, setChild] = useState<PickedChild>(() => new URLSearchParams(window.location.search).get('child'));
+  const pickedCamper = campers.find((c) => c.id === child);
+  const booked = new Map(bookedWeeks(pickedCamper).map((w) => [w.weekId, w]));
   
   const [sessionId] = useState(() => {
     // Generate or retrieve session ID
@@ -254,6 +266,21 @@ export default function Register() {
       }
     };
   }, [showForm, useGoogleForm, formSubmitted, sessionId, toast, parentEmail, childName]);
+
+  // A week the chosen child already has can't be paid for twice.
+  const bookedIds = Array.from(booked.keys()).join();
+  useEffect(() => {
+    const twice = CartManager.getCart().filter((item) => bookedIds.split(',').includes(item.weekId));
+    twice.forEach((item) => CartManager.removeFromCart(item.weekId));
+  }, [bookedIds]);
+
+  const pickChild = (id: string) => {
+    if (id === child) return;
+    setChild(id);
+    // The form is filled in once for each child.
+    setFormSubmitted(false);
+    setChildName('');
+  };
 
   const addWeekToCart = (weekId: string, paymentType: 'full' | 'deposit') => {
     const week = WEEKS.find(w => w.id === weekId);
@@ -525,6 +552,17 @@ export default function Register() {
       toast({
         title: "Invalid email address",
         description: "Please enter a valid email address (e.g., parent@example.com)",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const known = campers.find((c) => sameName(c.name, childName));
+    const already = bookedWeeks(known).filter((w) => cart.some((item) => item.weekId === w.weekId));
+    if (already.length) {
+      toast({
+        title: `${known!.name} is already signed up`,
+        description: `${known!.name} already has ${already.map((w) => w.weekLabel).join(' and ')}. Remove it from your cart, or change the student's name if this is for another child.`,
         variant: "destructive",
       });
       return;
@@ -851,13 +889,15 @@ export default function Register() {
           </div>
         </Panel>
         
+        {WEEKS_ANNOUNCED && campers.length > 0 && <ChildPicker campers={campers} picked={child} onPick={pickChild} />}
+
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-14 lg:space-y-20 w-full">
             {/* Step 1: Choose Weeks */}
             <section className="w-full">
               <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
-              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
+              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.{campers.length === 0 && ' Signing up more than one child? Do one at a time. You can add the next one right after you pay.'}</p>
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -917,6 +957,10 @@ export default function Register() {
                           with any questions.
                         </p>
                       </div>
+                    ) : booked.has(week.id) ? (
+                      <p className="flex items-center gap-3 rounded-lg bg-mist p-5 font-bold text-brand sm:p-6">
+                        <CheckCircle2 className="h-6 w-6 shrink-0 text-brand-third" aria-hidden /> {pickedCamper!.name} is already signed up for this week
+                      </p>
                     ) : isFull ? (
                       <div className="rounded-lg bg-mist p-5 sm:p-6">
                         <p className="text-ink font-semibold mb-1">This week is full</p>
@@ -1044,7 +1088,8 @@ export default function Register() {
                   {!useGoogleForm && !formSubmitted && (
                     <div className="px-6 sm:px-0">
                       <RegistrationForm
-                        key={currentLocation}
+                        key={`${currentLocation}|${pickedCamper?.id ?? 'new'}`}
+                        child={pickedCamper?.name}
                         location={currentLocation}
                         cart={cart}
                         parent={{ email: session?.user?.email ?? "", name: session?.user?.name ?? "" }}

@@ -2,7 +2,8 @@ import type Stripe from "stripe";
 import { FORM_TITLES, healthOf } from "@shared/parent-forms";
 import { findWeek } from "@shared/site-settings";
 import type { AdminReminders } from "@shared/admin";
-import { groupStudents, listUsers, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
+import { forSummer, groupStudents, listUsers, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
+import { groupFamilies, type Families } from "./families";
 import { classifyPayment, namesLikelySame, normalizeChildName } from "./balance";
 import { emailsLeftToday, sendRawEmail } from "./brevo";
 import { button, emailPage, escapeHtml, rows, smallText, text } from "./email-layout";
@@ -48,16 +49,19 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
   const { results, sheet } = everyone;
 
   // Two parents can each have a record of the same child. If either is paid up
-  // or has done the forms, don't chase the other. A first name alone isn't
-  // enough to say it's the same child.
-  const childKey = (email: string, name: string) => {
-    const n = normalizeChildName(name);
-    return n.includes(" ") ? n : `${email}|${n}`;
+  // or has done the forms, don't chase the other. A child in another family with
+  // the same name is somebody else.
+  const families = new Map<number, Families>();
+  const familyOf = (email: string, weekId: string) => {
+    const season = seasonOf(weekId, "");
+    if (!families.has(season)) families.set(season, groupFamilies(forSummer(everyone, season).people));
+    return families.get(season)!.of(email);
   };
+  const childKey = (email: string, name: string, weekId: string) => `${familyOf(email, weekId)}|${normalizeChildName(name)}`;
   const paidUp = new Set<string>();
   for (const r of results) {
     const owing = new Set(r.items.map((i) => i.id));
-    for (const h of r.history) if (!owing.has(h.id)) paidUp.add(`${childKey(r.parentEmail, h.studentName)}|${h.weekId}`);
+    for (const h of r.history) if (!owing.has(h.id)) paidUp.add(`${childKey(r.parentEmail, h.studentName, h.weekId)}|${h.weekId}`);
   }
   // The rest of a card deposit is often paid by Zelle, which only the sheet knows.
   const fullRows = sheet.rows.filter((r) => classifyPayment(r.payment) === "full");
@@ -68,16 +72,16 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
     return fullRows.some((r) => {
       if (!r.weekIds.includes(weekId)) return false;
       const other = normalizeChildName(r.studentName);
-      if (n.includes(" ") && other === n) return true;
+      if (n.includes(" ") && other === n) return !r.emails.length || familyOf(r.emails[0], weekId) === familyOf(email, weekId);
       return r.emails.includes(email) && !siblings.some((s) => s !== n && namesLikelySame(other, s));
     });
   };
 
   const parentsOf = new Map<string, string[]>();
-  for (const s of groupStudents(everyone)) for (const e of s.emails) parentsOf.set(`${e}|${normalizeChildName(s.name)}`, s.emails);
+  for (const s of groupStudents(everyone)) for (const e of s.emails) parentsOf.set(`${s.id.split("|")[0]}|${e}|${normalizeChildName(s.name)}`, s.emails);
   const formsLeft = (email: string, name: string, season: number) => {
     const n = normalizeChildName(name);
-    const rows = (parentsOf.get(`${email}|${n}`) ?? [email]).flatMap((e) => answers.get(`${e}|${n}`)?.forms ?? []).filter((f) => f.season === season);
+    const rows = (parentsOf.get(`${season}|${email}|${n}`) ?? [email]).flatMap((e) => answers.get(`${e}|${n}`)?.forms ?? []).filter((f) => f.season === season);
     return formNames(season).filter((f) => !rows.some((r) => (f === "health" ? healthOf(r) : Boolean(r.questionnaire))));
   };
 
@@ -89,7 +93,7 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
     const children = upcoming.map((h) => normalizeChildName(h.studentName));
 
     const balances = r.items
-      .filter((i) => ids.has(i.id) && !paidUp.has(`${childKey(r.parentEmail, i.studentName)}|${i.weekId}`) && !sheetSaysPaid(r.parentEmail, i.studentName, i.weekId, children))
+      .filter((i) => ids.has(i.id) && !paidUp.has(`${childKey(r.parentEmail, i.studentName, i.weekId)}|${i.weekId}`) && !sheetSaysPaid(r.parentEmail, i.studentName, i.weekId, children))
       .map((i) => ({ camper: i.studentName, week: i.weekLabel, cents: i.balanceDueCents }));
 
     const seasons = new Map<string, { camper: string; season: number }>();
