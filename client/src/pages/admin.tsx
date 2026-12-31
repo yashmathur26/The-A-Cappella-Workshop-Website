@@ -65,9 +65,9 @@ function Reminders() {
     <section className="mt-12 max-w-3xl">
       <h2 className="text-2xl font-black text-brand">Reminder emails</h2>
       <p className="mt-3">
-        Parents with forms to fill in or money to pay get their first email 2 days after signing up, then one a month. In the last 2 weeks before camp it's once a week, then every day on the weekend before it starts. They go out in the evening and stop as soon as nothing is missing. If Brevo's daily limit runs out, the rest are emailed the next evening.
+        Parents with forms to fill in or money to pay get their first email 2 days after signing up, then one a month. In the last 2 weeks before camp it's once a week, then every day on the weekend before it starts. They go out in the evening and stop as soon as nothing is missing. The workshop's inbox gets a copy of each one, so replies show the whole conversation. If Brevo's daily limit runs out, the rest are emailed the next evening.
       </p>
-      <p className="mt-2 font-bold">{data.problem ?? `${waiting} There's room for ${data.room} more emails today.`}</p>
+      <p className="mt-2 font-bold">{data.problem ?? `${waiting} There's room to email ${plural(data.room ?? 0, "more parent", "more parents")} today.`}</p>
     </section>
   );
 }

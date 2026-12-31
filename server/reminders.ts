@@ -6,7 +6,7 @@ import { forSummer, groupStudents, listUsers, loadEveryone, loadFormAnswers, typ
 import { groupFamilies, type Families } from "./families";
 import { classifyPayment, namesLikelySame, normalizeChildName } from "./balance";
 import { emailsLeftToday, sendRawEmail } from "./brevo";
-import { button, emailPage, escapeHtml, letterPage, link, list, smallText, text } from "./email-layout";
+import { button, CAMP_EMAIL, emailPage, escapeHtml, letterPage, link, list, smallText, text } from "./email-layout";
 import { formNames } from "./google-forms";
 import { seasonOf } from "./parent-sync";
 import { recordProblem } from "./site-problems";
@@ -15,6 +15,12 @@ import { dbAsServer, hasSupabaseKeys } from "./supabase";
 const DAY = 24 * 60 * 60_000;
 /** Left unused every night, so sign-in codes still arrive. They share the same daily limit. */
 const KEEP_FOR_CODES = 60;
+
+/**
+ * How many parents can be emailed tonight. Each takes two: theirs, and the copy
+ * in the workshop's inbox that their reply joins up with.
+ */
+const roomTonight = async () => Math.max(0, Math.floor(((await emailsLeftToday()) - KEEP_FOR_CODES) / 2));
 
 export type Reminder = {
   email: string;
@@ -148,7 +154,8 @@ const joined = (names: string[]) => (names.length < 3 ? names.join(" and ") : `$
 
 /** Opens the sign-in page with their email filled in. After the #, so it never reaches a server log. */
 const signInLink = (siteUrl: string, email: string) => `${siteUrl}/login?mode=code#email=${encodeURIComponent(email)}`;
-const howToSignIn = (email: string) => smallText(`Sign in with ${escapeHtml(email)}. We'll email you a code, so you don't need a password.`);
+const signInHelp = (email: string) => `Sign in with ${escapeHtml(email)} using Google, or we'll email you a code, so you don't need a password.`;
+const howToSignIn = (email: string) => smallText(signInHelp(email));
 const WHY = "You're getting this because you signed up for camp.";
 
 const possessive = (name: string) => `${name}'s`;
@@ -178,7 +185,8 @@ export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; 
   const firsts = camperNames.map((n) => n.trim().split(/\s+/)[0]);
   const short = (name: string) => (new Set(firsts).size === firsts.length ? name.trim().split(/\s+/)[0] : name.trim());
   const campers = joined(camperNames.map(short));
-  const whose = possessive(campers);
+  // In full in the subject, so two families with an Ava aren't mixed up in the workshop's inbox.
+  const whose = possessive(joined(camperNames.map((n) => n.trim())));
 
   const formItems = r.forms.flatMap((f) => f.forms.map((title) => `${possessive(short(f.camper))} ${title.toLowerCase()}`));
   const balanceItems = r.balances.map((b) => `${possessive(short(b.camper))} remaining balance of ${dollars(b.cents)} for ${b.week}`);
@@ -191,9 +199,9 @@ export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; 
     + text(`We're looking forward to seeing ${escapeHtml(campers)} at ${camp}!`
       + (items.length === 1 ? ` We're just missing one thing before then: ${items[0]}.` : " We're just missing a few things before then:"))
     + (items.length > 1 ? list(items) : "")
-    + text(`You can ${todo} ${link("on your account page", signInLink(siteUrl, r.email))}. Sign in with ${escapeHtml(r.email)} and we'll email you a code, so you don't need a password.`)
+    + text(`You can ${todo} ${link("on your account page", signInLink(siteUrl, r.email))}. ${signInHelp(r.email)}`)
     + (balanceItems.length ? text("If you've already paid by Zelle or check, you can ignore the balance while we update our records.") : "")
-    + text("If you have any questions, just reply to this email.")
+    + text(`If you have any questions, just reply to this email or write to us at ${link(CAMP_EMAIL, `mailto:${CAMP_EMAIL}`)}.`)
     + text("Best,<br>The A Cappella Workshop");
   const subject = !balanceItems.length ? `${whose} camp form${formItems.length === 1 ? "" : "s"}` : !formItems.length ? `${whose} camp balance` : `A few things left for ${whose} camp`;
   return { subject, html: letterPage(body, `Don't want these reminders? Sign in and turn them off under Account settings.`) };
@@ -241,7 +249,7 @@ export async function sendReminders(stripe: Stripe): Promise<void> {
   try {
     const due = await plan(stripe, true);
     if (!due.length) return;
-    const room = Math.max(0, (await emailsLeftToday()) - KEEP_FOR_CODES);
+    const room = await roomTonight();
     let sent = 0;
     for (const r of due.slice(0, room)) {
       // Claim it: if another copy of the server got here first, the row no
@@ -254,7 +262,7 @@ export async function sendReminders(stripe: Stripe): Promise<void> {
       if (!claimed.length) continue;
 
       const { subject, html } = reminderEmail(r, siteUrl);
-      if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true, replyTo: "theacappellaworkshop@gmail.com" }))) {
+      if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true, replyTo: CAMP_EMAIL, copyTo: CAMP_EMAIL }))) {
         await log().update({ last_sent_at: before }).eq("email", r.email);
         break; // probably the limit; try again tomorrow
       }
@@ -276,7 +284,7 @@ export async function reminderStatus(stripe: Stripe | null): Promise<AdminRemind
   if (remindersOff()) return { waiting, room: null, problem: "Reminder emails are turned off in Railway (FORM_REMINDERS)." };
   if (!siteAddress()) return { waiting, room: null, problem: "Reminder emails are off until APP_BASE_URL is set in Railway." };
   try {
-    return { waiting, room: Math.max(0, (await emailsLeftToday()) - KEEP_FOR_CODES), problem: null };
+    return { waiting, room: await roomTonight(), problem: null };
   } catch {
     return { waiting, room: null, problem: "Brevo didn't accept the website's key, so reminder emails can't go out. Put a new Brevo API key in Railway." };
   }

@@ -203,7 +203,7 @@ export default function Login() {
                 </p>
               )}
 
-              {isEntry && session?.google && (
+              {(isEntry || mode === "code") && session?.google && (
                 <>
                   <a
                     href={`/auth/google?next=${encodeURIComponent(next)}`}
