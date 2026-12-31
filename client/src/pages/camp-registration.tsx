@@ -1031,7 +1031,6 @@ export default function Register() {
                         <p className="text-base text-ink/75 mb-5">{week.price === 0 ? 'Nothing to pay today' : 'Pay today, no additional fees'}</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
-                          disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
                           onClick={() => {
                             if (CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full') {
                               removeWeekFromCart(week.id);
@@ -1055,7 +1054,6 @@ export default function Register() {
                         <p className="text-base text-ink/75 mb-5">${week.price - DEPOSIT_DOLLARS} remaining via invoice</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
-                          disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           onClick={() => {
                             if (CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit') {
                               removeWeekFromCart(week.id);

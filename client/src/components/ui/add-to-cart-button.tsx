@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils";
 interface AddToCartButtonProps {
   /** Is this exact option currently in the cart? */
   inCart: boolean;
-  disabled?: boolean;
   onClick: () => void;
   /** State-dependent color classes. */
   colorClass?: string;
@@ -24,7 +23,6 @@ const CELEBRATE_MS = 1100;
  */
 export function AddToCartButton({
   inCart,
-  disabled,
   onClick,
   colorClass,
   addLabel = "Add to Cart",
@@ -50,10 +48,9 @@ export function AddToCartButton({
     <motion.button
       type="button"
       onClick={onClick}
-      disabled={disabled}
       whileTap={{ scale: 0.97 }}
       className={cn(
-        "relative w-full py-2.5 text-base font-bold min-h-[48px] rounded-lg inline-flex items-center justify-center overflow-hidden disabled:opacity-50",
+        "relative w-full py-2.5 text-base font-bold min-h-[48px] rounded-lg inline-flex items-center justify-center overflow-hidden",
         colorClass,
       )}
     >
