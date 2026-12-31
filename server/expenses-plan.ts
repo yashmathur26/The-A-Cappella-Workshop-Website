@@ -37,7 +37,7 @@ export function samePerson(a: Person, b: Person): boolean {
   if (x === y) return sharesEmail || (x.includes(" ") && x !== NO_NAME);
   if (!sharesEmail || !x || !y) return false;
   if (namesLikelySame(x, y)) return true;
-  // "Nairi" and "Nairi S. Grigoryan"
+  // "Sam" and "Sam T. Example"
   const [short, long] = [x.split(" "), y.split(" ")].sort((p, q) => p.length - q.length);
   return short[0] === long[0] && short.every((part) => long.includes(part));
 }
