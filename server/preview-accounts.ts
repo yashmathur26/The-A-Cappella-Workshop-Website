@@ -20,7 +20,7 @@ export const isAccountPreview = () => process.env.NODE_ENV === "development" && 
 const COOKIE = "tacw-preview";
 const CODE = "123456";
 
-type Account = { email: string; name: string; phone: string; password: string | null; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; questionnaireDone: boolean };
+type Account = { email: string; name: string; remindersOff?: boolean; password: string | null; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; questionnaireDone: boolean };
 const accounts = new Map<string, Account>();
 const sessions = new Map<string, string>();
 
@@ -28,7 +28,7 @@ const emailOf = (req: Request) => String(req.body?.email ?? "").trim().toLowerCa
 
 function accountFor(email: string, name = ""): Account {
   let a = accounts.get(email);
-  if (!a) accounts.set(email, (a = { email, name, phone: "", password: null, confirmed: false, balance: 35000, health: null, questionnaireDone: false }));
+  if (!a) accounts.set(email, (a = { email, name, password: null, confirmed: false, balance: 35000, health: null, questionnaireDone: false }));
   return a;
 }
 function signIn(res: Response, account: Account) {
@@ -55,7 +55,7 @@ function finished(req: Request, res: Response): Account | null {
 function dashboard(a: Account): DashboardData {
   const week = { fullPriceCents: 50000, locationName: "Lexington" };
   return {
-    parent: { email: a.email, name: a.name, phone: a.phone },
+    parent: { email: a.email, name: a.name, google: Boolean(a.google), reminders: !a.remindersOff },
     stale: false,
     formNames: ["health", "questionnaire"],
     campers: [{
@@ -80,7 +80,7 @@ const SAMPLE_STUDENTS: AdminStudent[] = [
       { weekId: "sample-2027", label: "July 26–30, 2027", location: "Lexington", season: 2027, paidCents: 15000, dueCents: 35000, status: "deposit", signedUpAt: "2027-02-01T15:00:00Z" },
     ],
     account: {
-      parentName: "Sam Sample", parentPhone: "555 010 0199", questionnaireDone: false, formsDone: 1, formsAsked: 2,
+      parentName: "Sam Sample", questionnaireDone: false, formsDone: 1, formsAsked: 2,
       health: {
         submittedAt: "2026-06-01T15:00:00Z",
         answers: [
@@ -106,7 +106,7 @@ export const previewAdmin = (): AdminSource => ({
     next();
   }],
   people: async () => Array.from(accounts.values(), (a) => ({
-    id: a.email, email: a.email, name: a.name, phone: a.phone, signsInWith: [a.password ? "Email" : "Google"],
+    id: a.email, email: a.email, name: a.name, signsInWith: [a.password ? "Email" : "Google"],
     joinedAt: "2026-05-01T12:00:00Z", lastSignInAt: a.confirmed ? new Date().toISOString() : null, confirmed: a.confirmed, isAdmin: admins.has(a.email),
   })),
   students: async (_req, _res, _fresh, year) => ({ students: onlySummer(SAMPLE_STUDENTS, year), sheetLoaded: true, checkedAt: new Date().toISOString() }),
@@ -190,8 +190,13 @@ export function registerPreviewAccounts(app: Express) {
     const a = finished(req, res);
     if (!a) return;
     a.name = String(req.body.name ?? "").trim();
-    a.phone = String(req.body.phone ?? "").trim();
-    res.json({ name: a.name, phone: a.phone });
+    res.json({ name: a.name });
+  });
+  app.put("/api/parent/reminders", json, (req, res) => {
+    const a = finished(req, res);
+    if (!a) return;
+    a.remindersOff = req.body.on !== true;
+    res.json({ reminders: !a.remindersOff });
   });
   app.put("/api/parent/campers/:id/health", json, async (req, res) => {
     const a = finished(req, res);

@@ -39,7 +39,6 @@ export function studentsCsv({ students }: AdminStudents): string {
     ["Student", (r) => r.s.name],
     ["Parent", (r) => r.s.account?.parentName],
     ["Parent email", (r) => r.s.emails.join(", ")],
-    ["Parent phone", (r) => r.s.account?.parentPhone],
     ["Payment", (r) => (r.w ? { paid: "Paid in full", deposit: "Deposit paid", form_only: "Not paid" }[r.w.status] : "")],
     ["Paid", (r) => (r.w ? (r.w.paidCents / 100).toFixed(2) : "")],
     ["Balance due", (r) => (r.w ? (r.w.dueCents / 100).toFixed(2) : "")],

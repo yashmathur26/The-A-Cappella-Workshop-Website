@@ -20,6 +20,8 @@ export type Parent = {
   id: string; email: string; name: string | null; accessToken: string;
   /** Confirmed their email with a code, then left before choosing a password or Google. */
   needsSetup: boolean;
+  google: boolean;
+  remindersOff: boolean;
 };
 
 /** Kept in app_metadata, which only this server can change. Google counts as finished by itself. */
@@ -52,6 +54,8 @@ export async function getParent(req: Request, res: Response): Promise<Parent | n
     name: meta.full_name || meta.name || null,
     accessToken: s.session.access_token,
     needsSetup: needsSetup(user),
+    google: (user.app_metadata?.providers ?? []).includes("google"),
+    remindersOff: user.app_metadata?.reminders_off === true,
   };
 }
 
@@ -154,11 +158,11 @@ const route = (fn: (req: Request, res: Response) => Promise<unknown>) => async (
 };
 
 /**
- * Someone finishing their account picked a Google account with another email.
+ * Someone adding Google to their account picked one with another email.
  * That would open a second, empty account, so sign them out of it and say so.
  */
-async function isOtherAccount(auth: ReturnType<typeof authFor>, finishing: Parent | null, googleEmail: string | undefined): Promise<boolean> {
-  if (!finishing?.needsSetup || googleEmail?.toLowerCase() === finishing.email) return false;
+async function isOtherAccount(auth: ReturnType<typeof authFor>, signedIn: Parent | null, googleEmail: string | undefined): Promise<boolean> {
+  if (!signedIn || googleEmail?.toLowerCase() === signedIn.email) return false;
   await auth.signOut({ scope: "local" });
   return true;
 }
@@ -368,11 +372,11 @@ export function registerAuthRoutes(app: Express) {
       const google = await finishGoogle(
         baseUrl(req) + GOOGLE_CALLBACK_PATH, String(req.query.code ?? ""), String(req.query.state ?? ""), saved(GOOGLE_COOKIE),
       );
-      const finishing = await getParent(req, res);
+      const signedIn = await getParent(req, res);
       const auth = authFor(req, res);
       const { data, error } = await auth.signInWithIdToken({ provider: "google", ...google });
       if (error) throw error;
-      if (await isOtherAccount(auth, finishing, data.user?.email)) return res.redirect("/login?error=other-google");
+      if (await isOtherAccount(auth, signedIn, data.user?.email)) return res.redirect("/login?error=other-google");
       res.redirect(next);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
@@ -390,11 +394,11 @@ export function registerAuthRoutes(app: Express) {
     try {
       const code = typeof req.query.code === "string" ? req.query.code : "";
       if (!code || !(await accountsStatus()).configured) throw new Error("no code in callback");
-      const finishing = await getParent(req, res);
+      const signedIn = await getParent(req, res);
       const auth = authFor(req, res);
       const { data, error } = await auth.exchangeCodeForSession(code);
       if (error) throw error;
-      if (await isOtherAccount(auth, finishing, data.user?.email)) return res.redirect("/login?error=other-google");
+      if (await isOtherAccount(auth, signedIn, data.user?.email)) return res.redirect("/login?error=other-google");
       res.redirect(next);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);

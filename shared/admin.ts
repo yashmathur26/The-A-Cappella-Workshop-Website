@@ -5,7 +5,7 @@ import { isShown } from "./site-settings";
 export const OWNER_EMAIL = "theacappellaworkshop@gmail.com";
 
 export type AdminPerson = {
-  id: string; email: string; name: string; phone: string;
+  id: string; email: string; name: string;
   /** "Google", "Email" */
   signsInWith: string[];
   joinedAt: string; lastSignInAt: string | null; confirmed: boolean; isAdmin: boolean;
@@ -26,7 +26,7 @@ export type AdminStudent = {
   /** When a parent was last emailed about forms or money. */
   remindedAt?: string | null;
   /** Null until the parent signs in: only then can they fill the forms in on the site. */
-  account: { parentName: string; parentPhone: string; health: HealthAnswers | null; questionnaireDone: boolean; formsDone: number; formsAsked: number } | null;
+  account: { parentName: string; health: HealthAnswers | null; questionnaireDone: boolean; formsDone: number; formsAsked: number } | null;
 };
 
 export type AdminStudents = { students: AdminStudent[]; sheetLoaded: boolean; checkedAt: string };

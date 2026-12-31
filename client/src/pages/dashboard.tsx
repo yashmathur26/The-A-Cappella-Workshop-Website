@@ -233,19 +233,36 @@ function Disclosure({ title, className = "", startOpen = false, children }: { ti
   );
 }
 
-function AccountSection({ parent }: { parent: DashboardData["parent"] }) {
+/** One line of account settings: what it is, how it's set, and what you can do about it. */
+function Setting({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-x-8 gap-y-1 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <h3 className="text-lg font-bold">{title}</h3>
+        <div className="break-words text-ink/75">{children}</div>
+      </div>
+      {action && <div className="shrink-0 font-bold text-brand">{action}</div>}
+    </div>
+  );
+}
+
+const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
+
+function AccountSection({ parent, google }: { parent: DashboardData["parent"]; google: boolean }) {
   const [name, setName] = useState(parent.name);
-  const [phone, setPhone] = useState(parent.phone);
   const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
   const [error, setError] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [reminderError, setReminderError] = useState("");
+  const update = (patch: Partial<DashboardData["parent"]>) =>
+    queryClient.setQueryData<DashboardData>(KEY, (old) => old && { ...old, parent: { ...old.parent, ...patch } });
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setState("busy");
     setError("");
     try {
-      const saved = await api("PUT", "/api/parent/profile", { name, phone });
-      queryClient.setQueryData<DashboardData>(KEY, (old) => old && { ...old, parent: { ...old.parent, ...saved } });
+      update(await api("PUT", "/api/parent/profile", { name }));
       setState("saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save. Please try again.");
@@ -253,22 +270,62 @@ function AccountSection({ parent }: { parent: DashboardData["parent"] }) {
     }
   };
 
+  const setReminders = async (on: boolean) => {
+    setSwitching(true);
+    setReminderError("");
+    try {
+      update(await api("PUT", "/api/parent/reminders", { on }));
+    } catch (err) {
+      setReminderError(err instanceof Error ? err.message : "Couldn't save. Please try again.");
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const deleteMail = `mailto:${CAMP_EMAIL}?subject=${encodeURIComponent("Delete my account")}&body=${encodeURIComponent(`Please delete my account: ${parent.email}`)}`;
+
   return (
     <Disclosure title="Account settings">
-      <form onSubmit={save} className="max-w-xl space-y-5 pt-2">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Your name" value={name} onChange={(v) => { setName(v); setState("idle"); }} autoComplete="name" maxLength={120} />
-          <Field label="Phone" type="tel" value={phone} onChange={(v) => { setPhone(v); setState("idle"); }} autoComplete="tel" maxLength={40} />
+      <div className="max-w-2xl pb-6">
+        <form onSubmit={save} className="pb-6 pt-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1"><Field label="Your name" value={name} onChange={(v) => { setName(v); setState("idle"); }} autoComplete="name" maxLength={120} /></div>
+            <BrandButton type="submit" disabled={state === "busy"} className="w-full sm:w-auto">{state === "busy" ? "Saving…" : "Save name"}</BrandButton>
+          </div>
+          <p role="status" className={state === "saved" ? "mt-2 font-bold text-brand-third" : ""}>{state === "saved" && "Saved"}</p>
+          {error && <div className="mt-3"><FormError>{error}</FormError></div>}
+        </form>
+
+        <Setting title="Email" action={<a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent("Change my account email")}`} className="inline-block py-2">Ask us to change it</a>}>
+          {parent.email}
+        </Setting>
+        <Setting title="Password" action={<a href="/login?mode=forgot" className="inline-block py-2">Set or change password</a>}>
+          We'll email you a code first.
+        </Setting>
+        {(google || parent.google) && (
+          <Setting title="Google" action={!parent.google && <a href={`/auth/google?next=${encodeURIComponent("/dashboard?view=parent")}`} className="inline-block py-2">Connect Google</a>}>
+            {parent.google ? "Connected. You can sign in with Google." : `Sign in with one click, using the Google account for ${parent.email}.`}
+          </Setting>
+        )}
+        <div className="border-t border-line py-5">
+          <label className="flex cursor-pointer items-start justify-between gap-8">
+            <span>
+              <span className="block text-lg font-bold">Reminder emails</span>
+              <span className="block text-ink/75">Email me when camp forms or a payment are still due.</span>
+            </span>
+            <input
+              type="checkbox" checked={parent.reminders} disabled={switching} onChange={(e) => void setReminders(e.target.checked)}
+              className="mt-1 h-6 w-6 shrink-0 accent-[rgb(var(--brand))]"
+            />
+          </label>
+          {reminderError && <div className="mt-3"><FormError>{reminderError}</FormError></div>}
         </div>
-        <FormError>{error}</FormError>
-        <div className="flex items-center gap-4">
-          <BrandButton type="submit" disabled={state === "busy"} className="w-full sm:w-auto">{state === "busy" ? "Saving…" : "Save"}</BrandButton>
-          <span role="status" className="font-bold text-brand-third">{state === "saved" && "Saved"}</span>
-        </div>
-      </form>
-      <div className="flex flex-wrap gap-x-7 gap-y-1 pb-8 pt-6 font-bold text-brand">
-        <a href="/login?mode=forgot" className="py-2">Set or change password</a>
-        <button type="button" onClick={() => void logOut(true)} className="py-2">Sign out on all devices</button>
+        <Setting title="Signed-in devices" action={<button type="button" onClick={() => void logOut(true)} className="py-2">Sign out on all devices</button>}>
+          Use this if you signed in on a shared computer.
+        </Setting>
+        <Setting title="Delete account" action={<a href={deleteMail} className="inline-block py-2">Ask us to delete it</a>}>
+          This doesn't cancel a camp week or refund a payment.
+        </Setting>
       </div>
     </Disclosure>
   );
@@ -380,7 +437,7 @@ export default function Dashboard() {
 
       {data && (
         <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-14"}>
-          <AccountSection parent={data.parent} />
+          <AccountSection parent={data.parent} google={Boolean(session?.google)} />
           <p className="border-t border-line pt-6">
             Missing something? You may have paid with a different email. <Link href="/find-signup" className="link-drawn font-bold text-brand">Find my sign-up</Link>, or write to{" "}
             <a href="mailto:theacappellaworkshop@gmail.com" className="link-drawn break-words font-bold text-brand">theacappellaworkshop@gmail.com</a>.

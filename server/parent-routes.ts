@@ -10,7 +10,7 @@ import { answersSchema } from "./form-routes";
 import { loadCampers } from "./parent-data";
 import { syncParent } from "./parent-sync";
 import { recordProblem } from "./site-problems";
-import { dbAsParent } from "./supabase";
+import { dbAsParent, dbAsServer } from "./supabase";
 
 function fail(res: Response, what: string, err: unknown) {
   console.error(`[parents] ${what}:`, err instanceof Error ? err.message : (err as any)?.message ?? err);
@@ -36,12 +36,12 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
     try {
       const db = dbAsParent(parent.accessToken);
       const [profile, campers] = await Promise.all([
-        db.from("profiles").select("full_name, phone").eq("id", parent.id).maybeSingle(),
+        db.from("profiles").select("full_name").eq("id", parent.id).maybeSingle(),
         loadCampers(db, parent.id),
       ]);
       if (profile.error) throw new Error(profile.error.message);
       const data: DashboardData = {
-        parent: { email: parent.email, name: profile.data?.full_name ?? "", phone: profile.data?.phone ?? "" },
+        parent: { email: parent.email, name: profile.data?.full_name ?? "", google: parent.google, reminders: !parent.remindersOff },
         campers,
         formNames: formNames(Math.max(0, ...campers.map((c) => c.formsSeason ?? 0)) || undefined),
         stale,
@@ -54,12 +54,21 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
 
   api.put("/profile", async (req, res) => {
     const parent = res.locals.parent as Parent;
-    const body = z.object({ name: z.string().trim().max(120), phone: z.string().trim().max(40) }).safeParse(req.body);
-    if (!body.success) return res.status(400).json({ message: "That name or phone number is too long." });
+    const body = z.object({ name: z.string().trim().max(120) }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ message: "That name is too long." });
     const { data, error } = await dbAsParent(parent.accessToken)
-      .from("profiles").update({ full_name: body.data.name || null, phone: body.data.phone || null }).eq("id", parent.id).select("id");
+      .from("profiles").update({ full_name: body.data.name || null }).eq("id", parent.id).select("id");
     if (error || !data.length) return fail(res, "save profile", error ?? "no profile row");
     res.json(body.data);
+  });
+
+  api.put("/reminders", async (req, res) => {
+    const parent = res.locals.parent as Parent;
+    const on = req.body?.on;
+    if (typeof on !== "boolean") return res.status(400).json({ message: "Choose on or off." });
+    const { error } = await dbAsServer().auth.admin.updateUserById(parent.id, { app_metadata: { reminders_off: !on } });
+    if (error) return fail(res, "save reminder choice", error);
+    res.json({ reminders: on });
   });
 
   /** The parent's own camper, or null once a response has been sent. */

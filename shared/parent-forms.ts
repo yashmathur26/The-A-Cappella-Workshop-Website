@@ -67,7 +67,13 @@ export type DashboardCamper = {
 };
 
 export type DashboardData = {
-  parent: { email: string; name: string; phone: string };
+  parent: {
+    email: string; name: string;
+    /** Can sign in with Google. */
+    google: boolean;
+    /** Wants emails about unfinished forms and balances. */
+    reminders: boolean;
+  };
   campers: DashboardCamper[];
   /** The forms asked for this summer. */
   formNames: FormName[];

@@ -199,7 +199,6 @@ function StudentDetails({ s }: { s: AdminStudent }) {
         ...s.weeks.map((w): [string, React.ReactNode] => [`${w.location}, ${w.label}`, <>{paymentText(w)}{w.sheetSaysPaid && <span className="block font-bold">The tracker sheet says FULL PAID, but Stripe only has the deposit. Check which is right.</span>}</>]),
         ["Parent", s.account?.parentName],
         ["Email", <>{s.emails.map((e, i) => <span key={e}>{i > 0 && ", "}<Mail to={e} /></span>)}</>],
-        ["Phone", s.account?.parentPhone],
         ["Signed up", s.signedUpAt && day(s.signedUpAt)],
         ["Last reminder email", s.remindedAt && day(s.remindedAt)],
       ]} />
@@ -311,7 +310,6 @@ function People() {
                     side={<>{p.lastSignInAt ? `Signed in ${ago(p.lastSignInAt)}` : "Never signed in"}{openBugs > 0 && <><br /><strong className="text-destructive">{plural(openBugs, "problem")}</strong></>}</>}>
                     <Facts rows={[
                       ["Email", <Mail to={p.email} />],
-                      ["Phone", p.phone],
                       ["Students", students.data ? theirs.map((s) => s.name).join(", ") || "None on record" : "Loading…"],
                       ["Signs in with", p.signsInWith.join(" and ")],
                       ["Account made", day(p.joinedAt)],

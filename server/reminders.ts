@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import { FORM_TITLES, healthOf } from "@shared/parent-forms";
 import { findWeek } from "@shared/site-settings";
 import type { AdminReminders } from "@shared/admin";
-import { groupStudents, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
+import { groupStudents, listUsers, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
 import { classifyPayment, namesLikelySame, normalizeChildName } from "./balance";
 import { emailsLeftToday, sendRawEmail } from "./brevo";
 import { button, emailPage, escapeHtml, rows, smallText, text } from "./email-layout";
@@ -165,10 +165,11 @@ export async function lastReminders(): Promise<Map<string, string | null>> {
 }
 
 async function plan(stripe: Stripe, fresh: boolean) {
-  const [{ data }, answers, sent] = await Promise.all([loadEveryone(stripe, fresh), loadFormAnswers(dbAsServer()), lastReminders()]);
+  const [{ data }, answers, sent, users] = await Promise.all([loadEveryone(stripe, fresh), loadFormAnswers(dbAsServer()), lastReminders(), listUsers()]);
   // Without the sheet, families who paid by Zelle or check would be chased.
   if (!data.sheet.loaded) throw new Error("the tracker sheet couldn't be opened");
-  return planReminders(data, answers, sent, Date.now());
+  const optedOut = new Set(users.filter((u) => u.app_metadata?.reminders_off === true).map((u) => u.email?.toLowerCase()));
+  return planReminders(data, answers, sent, Date.now()).filter((r) => !optedOut.has(r.email.toLowerCase()));
 }
 
 export const siteAddress = () => process.env.APP_BASE_URL?.trim().replace(/\/+$/, "") ?? "";

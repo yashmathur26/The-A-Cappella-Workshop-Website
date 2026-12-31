@@ -19,22 +19,26 @@ async function readAll(page: (from: number, to: number) => PromiseLike<{ data: a
   }
 }
 
-/** Everyone who has ever made an account. */
-export async function loadPeople(db: SupabaseClient): Promise<AdminPerson[]> {
+export async function listUsers(): Promise<any[]> {
   const users: any[] = [];
   for (let page = 1; ; page++) {
     const { data, error } = await dbAsServer().auth.admin.listUsers({ page, perPage: 500 });
     if (error) throw new Error(error.message);
     users.push(...data.users);
-    if (data.users.length < 500) break;
+    if (data.users.length < 500) return users;
   }
-  const profiles = new Map((await readAll((a, b) => db.from("profiles").select("id, full_name, phone, is_admin").order("id").range(a, b))).map((p) => [p.id, p]));
+}
+
+/** Everyone who has ever made an account. */
+export async function loadPeople(db: SupabaseClient): Promise<AdminPerson[]> {
+  const users = await listUsers();
+  const profiles = new Map((await readAll((a, b) => db.from("profiles").select("id, full_name, is_admin").order("id").range(a, b))).map((p) => [p.id, p]));
   return users
     .map((u): AdminPerson => {
       const p = profiles.get(u.id);
       const providers: string[] = u.app_metadata?.providers ?? [];
       return {
-        id: u.id, email: u.email ?? "", name: p?.full_name ?? "", phone: p?.phone ?? "",
+        id: u.id, email: u.email ?? "", name: p?.full_name ?? "",
         signsInWith: u.app_metadata?.needs_setup === true && !providers.includes("google") ? ["Nothing yet, they haven't finished their account"] : providers.map((x) => (x === "google" ? "Google" : "Email")),
         joinedAt: u.created_at, lastSignInAt: u.last_sign_in_at ?? null, confirmed: Boolean(u.email_confirmed_at), isAdmin: p?.is_admin === true,
       };
@@ -45,7 +49,7 @@ export async function loadPeople(db: SupabaseClient): Promise<AdminPerson[]> {
 /** Form answers for families with an account, by "<email>|<child>|<season>". */
 export async function loadFormAnswers(db: SupabaseClient) {
   const [campers, forms] = await Promise.all([
-    readAll((a, b) => db.from("campers").select("id, name_key, profiles(email, full_name, phone)").order("id").range(a, b)),
+    readAll((a, b) => db.from("campers").select("id, name_key, profiles(email, full_name)").order("id").range(a, b)),
     readAll((a, b) => db.from("camper_forms").select("*").order("id").range(a, b)),
   ]);
   const byCamper = new Map<string, any[]>();
@@ -147,7 +151,7 @@ export async function loadStudents(stripe: Stripe, db: SupabaseClient, fresh: bo
     return {
       ...s,
       account: {
-        parentName: match.parent?.full_name ?? "", parentPhone: match.parent?.phone ?? "", health, questionnaireDone,
+        parentName: match.parent?.full_name ?? "", health, questionnaireDone,
         formsDone: names.length - formsLeft({ formsSeason: season, health, questionnaireDone }, names).length, formsAsked: names.length,
       },
     };
