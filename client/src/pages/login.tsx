@@ -273,7 +273,7 @@ export default function Login() {
                     />
                   )}
                   {mode === "login" && (
-                    <div className="!mt-1 text-right">
+                    <div className="!mt-2 text-center">
                       <button type="button" className="py-2 text-base font-bold text-brand" onClick={() => go("forgot")}>Forgot password or email?</button>
                     </div>
                   )}
