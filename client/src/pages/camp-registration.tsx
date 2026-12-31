@@ -14,6 +14,7 @@ import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT_NOTE, isFreeWeek } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
+import { glideTo } from '@/lib/glide';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
 import { RegistrationForm } from '@/components/RegistrationForm';
@@ -71,8 +72,7 @@ const drawerPanel: Variants = {
   exit: { y: '100%', transition: { duration: 0.25 } },
 };
 
-/** Glides there, or jumps for anyone who has asked their device for less motion (see index.css). */
-const goTo = (id: string, wait = 0) => void window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), wait);
+const goTo = (id: string, wait = 0) => void window.setTimeout(() => glideTo(document.getElementById(id)), wait);
 
 /** apiRequest errors read `403: {"message":"..."}`; show only the message. */
 function serverMessage(error: unknown): string {
@@ -167,7 +167,7 @@ export default function Register() {
     const t = setTimeout(() => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      glideTo(el, 'center');
       el.classList.add('week-flash');
       setTimeout(() => el.classList.remove('week-flash'), 1400);
     }, 350);
@@ -343,7 +343,7 @@ export default function Register() {
       window.dispatchEvent(new Event('cartUpdated'));
       // On to the form, after a moment to see "Added".
       setShowForm(true);
-      goTo('registration-form', 600);
+      goTo('registration-form', 750);
     }
   };
 
@@ -756,7 +756,7 @@ export default function Register() {
   };
 
 
-  const scrollToForm = () => document.getElementById('registration-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scrollToForm = () => goTo('registration-form');
 
   // The phone's one button: the form, then contact details if they're missing, then payment.
   const haveContact = Boolean(parentEmail.trim() && childName.trim());
@@ -1311,12 +1311,7 @@ export default function Register() {
                       onClick={() => {
                         setShowForm(true);
                         // Auto scroll to the registration form
-                        setTimeout(() => {
-                          const formSection = document.getElementById('registration-form');
-                          if (formSection) {
-                            formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          }
-                        }, 100);
+                        goTo('registration-form', 100);
                       }}
                       disabled={cart.length === 0}
                     >

@@ -7,6 +7,7 @@ import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
+import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
 import { FORM_TITLES, formsLeft, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
@@ -133,10 +134,7 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
     const row = rows.current[next ?? form];
     row?.focus({ preventScroll: true });
     // Wait for the panels to finish folding before measuring.
-    window.setTimeout(() => row?.scrollIntoView({
-      block: "center",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    }), 520);
+    window.setTimeout(() => row && glideTo(row, "center"), 520);
   };
 
   return (

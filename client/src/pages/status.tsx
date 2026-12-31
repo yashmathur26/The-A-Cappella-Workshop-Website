@@ -3,7 +3,7 @@ import { Link, useLocation } from 'wouter';
 import { ANY_TIME, readChildCount, saveChildCount } from '@/components/ChildPicker';
 import { GuestAccount } from '@/components/GuestAccount';
 import { AnimatedCheck } from '@/components/ui/animated-check';
-import { CartManager } from '@/lib/cart';
+import { CART_KEY, CartManager } from '@/lib/cart';
 import { WEEKS_ANNOUNCED } from '@/lib/season';
 import { useSession } from '@/lib/session';
 
@@ -44,9 +44,9 @@ export default function Status() {
       window.dispatchEvent(new Event('cartUpdated'));
       // Also trigger storage event for cross-tab compatibility
       window.dispatchEvent(new StorageEvent('storage', {
-        key: 'acappella-cart',
+        key: CART_KEY,
         newValue: null,
-        oldValue: localStorage.getItem('acappella-cart')
+        oldValue: localStorage.getItem(CART_KEY)
       }));
     }
   }, [location]);

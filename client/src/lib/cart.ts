@@ -15,7 +15,7 @@ export interface CartItem {
 /** A code the server has said is valid. The server checks it again at checkout. */
 export type AppliedCode = PromoRule & { code: string };
 
-const CART_KEY = 'acappella-cart';
+export const CART_KEY = 'acappella-cart-2';
 const CODE_KEY = 'acappella-code';
 
 function read<T>(key: string): T | null {
@@ -37,20 +37,17 @@ export class CartManager {
 
   /**
    * A cart lives in the browser indefinitely, so drop weeks that have started,
-   * filled up or been taken down since, and use today's prices. Writes back
-   * without a cartUpdated event: this runs inside reads, and dispatching here
-   * would re-enter React renders.
+   * filled up or been taken down since, and use today's prices. Never saved from
+   * here: a tab opened before a price changed would change the cart in the others.
    */
   private static bringUpToDate(items: CartItem[]): CartItem[] {
-    const now = items.flatMap((item) => {
+    return items.flatMap((item) => {
       const week = findWeek(item.weekId);
       const onSale = week && weeksFor(week.location).some((w) => w.id === week.id && w.status === 'open');
       if (!onSale || isWeekClosed(item.weekId)) return [];
       const paymentType = week.price === 0 ? 'full' as const : item.paymentType;
       return [{ ...item, paymentType, label: weekLabel(week), price: paymentType === 'deposit' ? DEPOSIT_DOLLARS : week.price }];
     });
-    if (JSON.stringify(now) !== JSON.stringify(items)) this.setCart(now);
-    return now;
   }
 
   static setCart(items: CartItem[]): void {

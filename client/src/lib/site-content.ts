@@ -163,10 +163,25 @@ export type { Item };
 
 /** Loads saved edits, and the weeks, prices and lists from the admin page. Waits briefly so visitors don't see the old words first. */
 export async function loadEdits(): Promise<void> {
-  const load = fetch(`${import.meta.env.VITE_API_BASE_URL || ""}/api/site-content`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((site: { edits: SiteEdit[]; settings: PublicSettings } | null) => {
+  let asked = Date.now();
+  let had = "";
+  const ask = (): Promise<{ edits: SiteEdit[]; settings: PublicSettings } | null> =>
+    fetch(`${import.meta.env.VITE_API_BASE_URL || ""}/api/site-content`).then((r) => (r.ok ? r.json() : null));
+  // Back on a tab left open: weeks and prices may have changed since.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - asked < 10_000) return;
+    asked = Date.now();
+    ask().then((site) => {
+      const now = JSON.stringify(site?.settings ?? "");
+      if (!site?.settings || now === had) return;
+      had = now;
+      putSettings(site.settings);
+    }).catch(() => { /* keep what's there */ });
+  });
+  const load = ask()
+    .then((site) => {
       if (!site?.settings) return;
+      had = JSON.stringify(site.settings);
       putSettings(site.settings);
       for (const e of site.edits) edits.set(keyOf(e.page, e.kind, e.original), e.value);
       if (edits.size) watch();
