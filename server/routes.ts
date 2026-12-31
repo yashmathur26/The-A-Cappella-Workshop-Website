@@ -645,8 +645,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const lines = weekIds.map((weekId, i) => {
-        const paymentType = cartItems[i].paymentType === "deposit" ? ("deposit" as const) : ("full" as const);
         const week = onSale.get(weekId)!;
+        // A free week has no deposit to take.
+        const paymentType = cartItems[i].paymentType === "deposit" && week.price > 0 ? ("deposit" as const) : ("full" as const);
         return { weekId, paymentType, label: weekLabel(week), fullPrice: week.price, price: paymentType === "deposit" ? DEPOSIT_DOLLARS : week.price };
       });
 

@@ -74,7 +74,7 @@ export function dateTokenToWeekId(token: string, years: number[]): string | null
   // Weeks added on the admin page, newest first. The tracker sheet is Lexington's.
   const plain = (label: string) => label.toLowerCase().replace(/–/g, "-").replace(/,.*$/, "");
   return settings.camps.weeks
-    .filter((w) => w.location === "lexington" && years.includes(Number(w.start.slice(0, 4))) && [w, ...(w.oldDates ?? [])].some((dates) => plain(weekLabel(dates)) === norm))
+    .filter((w) => w.location === "lexington" && years.includes(Number(w.start.slice(0, 4))) && [weekLabel(w), ...(w.oldDates ?? []).map(weekLabel), w.oldName ?? ""].some((l) => plain(l) === norm))
     .sort((a, b) => b.start.localeCompare(a.start))[0]?.id ?? null;
 }
 
@@ -536,7 +536,7 @@ export async function computeOutstandingForEmail(
         const key = regKey(name, wk);
         noteReg(key, name, wk, (s.created ?? NaN) * 1000);
         stripeKeys.add(key);
-        if (Number(prices[i]) > 0) priceByKey.set(key, Math.round(Number(prices[i]) * 100));
+        if (prices[i] !== undefined && Number(prices[i]) >= 0) priceByKey.set(key, Math.round(Number(prices[i]) * 100));
         const isDeposit = (it.payment_type ?? "full") === "deposit";
         const amt = amounts[i] ?? (isDeposit ? DEPOSIT_CENTS : getWeekFullPriceCents(wk));
         addPaid(key, amt);

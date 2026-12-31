@@ -182,8 +182,8 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
         ...camps,
         weeks: camps.weeks.map((w) => {
           const old = before.find((b) => b.id === w.id);
-          const oldDates = [...(old?.oldDates ?? []), ...(old && (old.start !== w.start || old.end !== w.end) ? [{ start: old.start, end: old.end }] : [])];
-          return { ...w, oldDates: oldDates.length ? oldDates.slice(-20) : undefined };
+          const oldDates = [...(old?.oldDates ?? []), ...(old && !old.name && (old.start !== w.start || old.end !== w.end) ? [{ start: old.start, end: old.end }] : [])];
+          return { ...w, oldDates: oldDates.length ? oldDates.slice(-20) : undefined, oldName: old?.oldName ?? (w.name ? undefined : old?.name) };
         }),
       };
     }

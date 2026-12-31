@@ -83,20 +83,36 @@ export function readWeekTab(tab: Tab): WeekTab | null {
 // --- Names of tabs -------------------------------------------------------
 
 const plain = (s: string) => s.toLowerCase().replace(/[–—]/g, "-").replace(/\s*-\s*/g, "-").replace(/\s+/g, " ").trim();
-export function tabTitle(week: Pick<CampWeekSetting, "location" | "start" | "end">, dates: { start: string; end: string } = week): string {
+export function tabTitle(week: Pick<CampWeekSetting, "location" | "start" | "end" | "name">, dates: { start: string; end: string; name?: string } = week): string {
   const label = weekLabel(dates).replace(/,.*$/, "").replace(/–/g, "-");
   return week.location === "lexington" ? label : `${LOCATIONS.find((l) => l.id === week.location)!.name} ${label}`;
 }
 export function findWeekTab<T extends { title: string }>(tabs: T[], week: CampWeekSetting): T | undefined {
-  for (const dates of [week, ...(week.oldDates ?? [])]) {
+  const names = week.oldName ? [{ start: week.start, end: week.end, name: week.oldName }] : [];
+  for (const dates of [week, ...(week.oldDates ?? []), ...names]) {
     const found = tabs.find((t) => plain(t.title) === plain(tabTitle(week, dates)));
     if (found) return found;
   }
 }
 
+/** Tabs named "Week 1", "Week 2"… wait for their dates: the earliest week without a tab takes the lowest number. */
+export function numberedTabs<T extends { title: string }>(tabs: T[]): T[] {
+  const number = (t: T) => Number(t.title.match(/^\s*week\s+(\d+)\s*$/i)?.[1] ?? NaN);
+  return tabs.filter((t) => !Number.isNaN(number(t))).sort((a, b) => number(a) - number(b));
+}
+
+/** "Payments Due: Monday, July 5", three weeks before camp starts. */
+export function dueHeading(week: Pick<CampWeekSetting, "start" | "name">): string {
+  if (week.name) return "Payments Due: ";
+  const due = new Date(`${week.start}T12:00:00Z`);
+  due.setUTCDate(due.getUTCDate() - 21);
+  return `Payments Due: ${due.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })}`;
+}
+
 // --- Building requests ---------------------------------------------------
 
-const value = (v: Cell) => ({ userEnteredValue: typeof v === "number" ? { numberValue: v } : typeof v === "boolean" ? { boolValue: v } : { stringValue: v } });
+/** An empty cell is left truly empty: Google counts a blank piece of text as something. */
+const value = (v: Cell) => (v === "" ? {} : { userEnteredValue: typeof v === "number" ? { numberValue: v } : typeof v === "boolean" ? { boolValue: v } : { stringValue: v } });
 const formula = (f: string) => ({ userEnteredValue: { formulaValue: f } });
 const put = (sheetId: number, rowIndex: number, columnIndex: number, cell: object): SheetRequest =>
   ({ updateCells: { start: { sheetId, rowIndex, columnIndex }, rows: [{ values: [cell] }], fields: "userEnteredValue" } });
@@ -123,12 +139,9 @@ const BLANK_ROWS = 5;
 
 /** A week's tab, laid out like the 2026 ones. */
 export function newWeekTab(week: CampWeekSetting, id: number): { requests: SheetRequest[]; tab: Tab } {
-  const due = new Date(`${week.start}T12:00:00Z`);
-  due.setUTCDate(due.getUTCDate() - 21);
   const title = tabTitle(week);
-  const heading = `Payments Due: ${due.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })}`;
   const total = 2 + BLANK_ROWS;
-  const rows: Cell[][] = [[heading], HEADINGS, ...Array.from({ length: BLANK_ROWS }, () => []), ["", "", "", "", "", "TOTAL REVENUE:"]];
+  const rows: Cell[][] = [[dueHeading(week)], HEADINGS, ...Array.from({ length: BLANK_ROWS }, () => []), ["", "", "", "", "", "TOTAL REVENUE:"]];
   const range = { sheetId: id, startRowIndex: 2, endRowIndex: 300, startColumnIndex: 0, endColumnIndex: 11 };
   const rule = (index: number, status: string, hex: string): SheetRequest => ({
     addConditionalFormatRule: { index, rule: { ranges: [range], booleanRule: { condition: { type: "CUSTOM_FORMULA", values: [{ userEnteredValue: `=$F3="${status}"` }] }, format: { backgroundColor: color(hex) } } } },
@@ -169,17 +182,70 @@ export function newExpensesTab(id: number, title: string, year: number): SheetRe
   ];
 }
 
+/** An existing tab whose week now has dates: its name, and the due date if nobody typed one. */
+export const dateTab = (tab: Tab, week: CampWeekSetting, rename: boolean): SheetRequest[] => [
+  ...(rename ? [{ updateSheetProperties: { properties: { sheetId: tab.id, title: tabTitle(week) }, fields: "title" } }] : []),
+  ...(!week.name && /^payments due:?$/i.test(text(tab.rows[0]?.[0])) ? [put(tab.id, 0, 0, value(dueHeading(week)))] : []),
+];
+
+type Shown = { title: string; view: WeekTab };
+const quoted = (title: string) => `'${title.replace(/'/g, "''")}'`;
+const below = (w: Shown, col: number) => `${quoted(w.title)}!${letter(col)}${w.view.head + 2}:${letter(col)}`;
+const REGISTERED = (w: Shown) => `COUNTIFS(${below(w, w.view.col.student)},"<>",${below(w, w.view.col.status)},"<>CANCELLED")`;
+function studentCount(weeks: Shown[]): string {
+  const stack = (get: (v: WeekTab) => number) => `{${weeks.map((w) => below(w, get(w.view))).join(";")}}`;
+  const names = stack((v) => v.col.student), states = stack((v) => v.col.status);
+  return `=IFERROR(COUNTUNIQUE(FILTER(${names},${names}<>"",${states}<>"CANCELLED")),0)`;
+}
+
+const rowOf = (tab: Tab, col: number, label: RegExp) => tab.rows.findIndex((r) => label.test(text(r[col])));
+
+/**
+ * The camp's own Expenses tab, which has its totals on it. Fills in the two
+ * counts and the estimate. Null if it isn't laid out like that; then the totals
+ * go on a Summary tab instead.
+ */
+export function fillExpenses(tab: Tab, weeks: Shown[], owedCents: number): SheetRequest[] | null {
+  const signups = rowOf(tab, 0, /^total signups/i), registrations = rowOf(tab, 0, /^total registrations/i);
+  const estimate = rowOf(tab, 0, /^estimated total revenue/i), revenue = rowOf(tab, 0, /^current total revenue/i);
+  if ([signups, registrations, estimate, revenue].some((r) => r < 0)) return null;
+  const referrals = rowOf(tab, 4, /^total loss/i);
+  return [
+    put(tab.id, signups, 1, formula(studentCount(weeks))),
+    put(tab.id, registrations, 1, formula(`=${weeks.map(REGISTERED).join("+")}`)),
+    // What has come in, plus what families still owe.
+    put(tab.id, estimate, 1, formula(`=B${revenue + 1}+${owedCents / 100}${referrals >= 0 ? `-F${referrals + 1}` : ""}`)),
+  ];
+}
+
+/** A line for a week added after the Expenses tab was made. Returns the tab as it is afterwards. */
+export function addRevenueLine(tab: Tab, week: Shown): { requests: SheetRequest[]; tab: Tab } {
+  const isLine = (r: Cell[]) => /^week \d+ revenue/i.test(text(r[0]));
+  const first = tab.rows.findIndex(isLine);
+  const count = tab.rows.filter(isLine).length;
+  const revenue = rowOf(tab, 0, /^current total revenue/i);
+  if (first < 0 || revenue < 0) return { requests: [], tab };
+  const at = first + count;
+  const label = `WEEK ${count + 1} REVENUE:`;
+  const rows = [...tab.rows.slice(0, at), [label], ...tab.rows.slice(at)];
+  return {
+    tab: { ...tab, rows },
+    requests: [
+      { insertDimension: { range: { sheetId: tab.id, dimension: "ROWS", startIndex: at, endIndex: at + 1 }, inheritFromBefore: true } },
+      put(tab.id, at, 0, value(label)),
+      put(tab.id, at, 1, formula(`=${quoted(week.title)}!${letter(week.view.col.net)}${week.view.total + 1}`)),
+      put(tab.id, revenue + 1, 1, formula(`=SUM(B${first + 1}:B${at + 1})`)),
+    ],
+  };
+}
+
 /** The whole Summary tab belongs to the website, so it's written fresh each time something in it changes. */
 export function summaryRows(year: number, weeks: { label: string; title: string; view: WeekTab }[], expenses: string, owedCents: number): object[][] {
-  const q = (title: string) => `'${title.replace(/'/g, "''")}'`;
-  const range = (w: (typeof weeks)[number], col: number) => `${q(w.title)}!${letter(col)}${w.view.head + 2}:${letter(col)}`;
-  const stack = (get: (v: WeekTab) => number) => `{${weeks.map((w) => range(w, get(w.view))).join(";")}}`;
-  const cost = (label: string, from: string, to: string, index: number) => `=IFERROR(VLOOKUP("${label}*",${q(expenses)}!${from}:${to},${index},FALSE),0)`;
+  const cost = (label: string, from: string, to: string, index: number) => `=IFERROR(VLOOKUP("${label}*",${quoted(expenses)}!${from}:${to},${index},FALSE),0)`;
   const line = (label: string, f?: string) => [value(label), ...(f ? [formula(f)] : [])];
   const first = 5;
   const last = first + weeks.length - 1;
   const at = last + 2; // the first money row
-  const names = stack((v) => v.col.student), states = stack((v) => v.col.status);
   return [
     line(`${year} SUMMARY`),
     line(`The website fills in this whole tab, so don't type here. Costs go on the "${expenses}" tab.`),
@@ -187,9 +253,9 @@ export function summaryRows(year: number, weeks: { label: string; title: string;
     ["WEEK", "REGISTRATIONS", "FULLY PAID", "REVENUE"].map(value),
     ...weeks.map((w) => [
       value(w.label),
-      formula(`=COUNTIFS(${range(w, w.view.col.student)},"<>",${range(w, w.view.col.status)},"<>CANCELLED")`),
-      formula(`=COUNTIFS(${range(w, w.view.col.student)},"<>",${range(w, w.view.col.status)},"FULL PAID")`),
-      formula(`=SUMIFS(${range(w, w.view.col.net)},${range(w, w.view.col.student)},"<>")`),
+      formula(`=${REGISTERED(w)}`),
+      formula(`=COUNTIFS(${below(w, w.view.col.student)},"<>",${below(w, w.view.col.status)},"FULL PAID")`),
+      formula(`=SUMIFS(${below(w, w.view.col.net)},${below(w, w.view.col.student)},"<>")`),
     ]),
     [],
     line("CURRENT TOTAL REVENUE:", `=SUM(D${first}:D${last})`),
@@ -207,7 +273,7 @@ export function summaryRows(year: number, weeks: { label: string; title: string;
     line("PROJECTED CO-PREZ TAKEAWAY:", `=(B${at + 11}-B${at + 9})/3`),
     line("CURRENT CO-PREZ TAKEAWAY:", `=(B${at}-B${at + 8}-B${at + 9})/3`),
     [],
-    line("TOTAL SIGNUPS:", `=IFERROR(COUNTUNIQUE(FILTER(${names},${names}<>"",${states}<>"CANCELLED")),0)`),
+    line("TOTAL SIGNUPS:", studentCount(weeks)),
     line("TOTAL REGISTRATIONS:", `=SUM(B${first}:B${last})`),
   ];
 }
@@ -354,10 +420,12 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
     const across = { startColumnIndex: 0, endColumnIndex: width };
     if (people.length || extra) {
       const like = people.length ? people[0].at : from;
-      requests.push({ copyPaste: {
-        source: { sheetId: tab.id, startRowIndex: like, endRowIndex: like + 1, ...across }, destination: { sheetId: tab.id, startRowIndex: from, endRowIndex: from + list.length, ...across },
-        pasteType: "PASTE_DATA_VALIDATION",
-      } });
+      // Dropdowns, and the row colors when rows were added past where those stop.
+      for (const pasteType of ["PASTE_DATA_VALIDATION", ...(extra ? ["PASTE_CONDITIONAL_FORMATTING"] : [])]) {
+        requests.push({ copyPaste: {
+          source: { sheetId: tab.id, startRowIndex: like, endRowIndex: like + 1, ...across }, destination: { sheetId: tab.id, startRowIndex: from, endRowIndex: from + list.length, ...across }, pasteType,
+        } });
+      }
     }
     const lastNumber = Math.max(people.length, ...people.map((p) => Number(tab.rows[p.at][0]) || 0));
     requests.push({ updateCells: {

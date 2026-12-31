@@ -23,7 +23,7 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
   start?: CampWeekSetting; year: number; weeks: CampWeekSetting[]; busy: boolean; error: string; onSave: (w: CampWeekSetting) => void; onCancel?: () => void;
 }) {
   const [w, setW] = useState({
-    location: start?.location ?? ("lexington" as FormLocation), start: start?.start ?? "", end: start?.end ?? "",
+    name: start?.name ?? "", location: start?.location ?? ("lexington" as FormLocation), start: start?.start ?? "", end: start?.end ?? "",
     price: start ? String(start.price) : "", venue: start?.venue ?? "", address: start?.address ?? "", status: start?.status ?? ("open" as const),
   });
   const [problem, setProblem] = useState("");
@@ -32,9 +32,13 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (w.name) {
+      const same = weeks.find((x) => x.id !== start?.id && x.name?.toLowerCase() === w.name.trim().toLowerCase() && yearOf(x) === year);
+      if (same) return setProblem("Another week already has that name.");
+    }
     if (!w.start || !w.end) return setProblem("Choose the first and last day.");
     if (Number(w.start.slice(0, 4)) !== year || Number(w.end.slice(0, 4)) !== year) return setProblem(`Those dates aren't in ${year}. Choose that summer at the top of the page instead.`);
-    const parsed = campWeekSchema.safeParse({ ...w, price: w.price ? Number(w.price) : undefined, id: start?.id ?? newId(w.location, w.start, weeks.map((x) => x.id)) });
+    const parsed = campWeekSchema.safeParse({ ...w, name: w.name.trim() || undefined, price: w.price ? Number(w.price) : undefined, id: start?.id ?? newId(w.location, w.start, weeks.map((x) => x.id)) });
     if (!parsed.success) return setProblem(parsed.error.issues[0].message);
     setProblem("");
     onSave(parsed.data);
@@ -47,9 +51,14 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
           <label className="sm:col-span-2"><span className={label}>Location</span>
             <select value={w.location} onChange={(e) => set({ location: e.target.value as FormLocation })} className={inputClass}>{SHOWN_LOCATIONS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
         )}
-        <label><span className={label}>First day</span>
+        {start?.name && (
+          <label className="flex items-center gap-3 sm:col-span-2"><input type="checkbox" checked={Boolean(w.name)} className="h-5 w-5"
+            onChange={(e) => set(e.target.checked ? { name: start.name!, start: start.start, end: start.end } : { name: "", start: "", end: "" })} />
+            <span><strong>The dates aren't decided yet.</strong> Families see "{start.name}". Untick this to choose the dates and price.</span></label>
+        )}
+        {!w.name && <><label><span className={label}>First day</span>
           <input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={w.start} onChange={(e) => set({ start: e.target.value, ...(e.target.value && (!w.end || w.end < e.target.value || !start) && { end: addDays(e.target.value, 4) }) })} className={inputClass} /></label>
-        <label><span className={label}>Last day</span><input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={w.end} onChange={(e) => set({ end: e.target.value })} className={inputClass} /></label>
+        <label><span className={label}>Last day</span><input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={w.end} onChange={(e) => set({ end: e.target.value })} className={inputClass} /></label></>}
         <label><span className={label}>Price, in dollars</span>
           <input type="number" inputMode="decimal" min={0} step="any" value={w.price} onChange={(e) => set({ price: e.target.value })} className={inputClass} />
           <span className="mt-1 block text-base">The deposit is always ${DEPOSIT_DOLLARS}.</span></label>
@@ -104,6 +113,7 @@ export function Weeks({ year, onForms }: { year: number; onForms: () => void }) 
         );
         const now = camps.weeks.filter((w) => yearOf(w) === year && isShown(w.location));
         const shown = now.filter((w) => w.status !== "hidden");
+        const free = shown.filter((w) => w.price === 0).length;
         const isCurrent = camps.year === year;
         const missing = locationsWithoutForm(camps, forms);
         const switchHere = () => {
@@ -114,7 +124,7 @@ export function Weeks({ year, onForms }: { year: number; onForms: () => void }) 
           if (!camps.open && missing.length) { setSaving("top"); return setError(`Add the ${year} registration form${SHOWN_LOCATIONS.length > 1 ? ` for ${missing.map((l) => l.name).join(" and ")}` : ""} first, under Forms.`); }
           const question = camps.open
             ? `Close registration? The website will say "Summer ${camps.year} weeks coming soon" and nobody can sign up. Families who already signed up aren't affected.`
-            : `Open registration for Summer ${camps.year}? Families can sign up and pay for ${plural(shown.length, "week")} right away.`;
+            : `Open registration for Summer ${camps.year}? Families can sign up and pay for ${plural(shown.length, "week")} right away.${free ? ` CAREFUL: ${plural(free, "week costs", "weeks cost")} $0, so anyone can sign up without paying.` : ""}`;
           if (window.confirm(question)) void send("top", { ...camps, open: !camps.open }, camps.open ? "Registration is closed." : "Registration is open.");
         };
         return (

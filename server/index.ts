@@ -156,7 +156,7 @@ if (stripe) {
                 const prices: number[] = JSON.parse(session.metadata?.prices_json || '[]');
 
                 for (const [i, item] of items.entries()) {
-                  const fullPriceCents = prices[i] ? Math.round(prices[i] * 100) : getWeekFullPriceCents(item.week_id);
+                  const fullPriceCents = prices[i] !== undefined ? Math.round(prices[i] * 100) : getWeekFullPriceCents(item.week_id);
                   const paymentType = item.payment_type || 'full';
                   const amountPaidCents = perItemCents;
                   const balanceDueCents =

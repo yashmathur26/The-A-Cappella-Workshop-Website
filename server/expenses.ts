@@ -4,9 +4,9 @@ import type { AdminExpenses } from "@shared/admin";
 import { healthOf } from "@shared/parent-forms";
 import { campToday, campYear, settings, weekLabel, type CampWeekSetting } from "@shared/site-settings";
 import { groupStudents, loadEveryone, loadFormAnswers, onlySummer, type Everyone, type FormAnswers } from "./admin-data";
-import { getWeekFullPriceCents, normalizeChildName, safeParseArray, sheetUrls } from "./balance";
+import { getWeekFullPriceCents, normalizeChildName, parseTracker, safeParseArray, sheetUrls } from "./balance";
 import {
-  addPaymentColumn, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
+  addPaymentColumn, addRevenueLine, dateTab, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
   type Card, type Level, type PlannedWeek, type Signup,
 } from "./expenses-plan";
 import { formNames } from "./google-forms";
@@ -117,7 +117,7 @@ export function buildSignups(everyone: Everyone, cards: Map<string, Card>, answe
 
 // --- Google calls, replaceable so the whole thing can be tried on a pretend sheet ---
 export const sheetsApi = { listTabs, readTabs, changeSheet };
-/** A summary is only written again when something in it changed. */
+/** The totals are only written again when something in it changed. */
 const lastSummary = new Map<string, string>();
 
 const link = (year: number) => allFormLinks()[year]?.tracker ?? "";
@@ -143,7 +143,14 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
   const requests: SheetRequest[] = [];
   const used = new Set(all.map((t) => t.id));
   const newId = (wanted: number) => { while (used.has(wanted)) wanted++; used.add(wanted); return wanted; };
-  const found = weeks.map((week) => ({ week, info: findWeekTab(all, week) }));
+  const matched = weeks.map((week) => ({ week, info: findWeekTab(all, week) }));
+  const spare = ours ? numberedTabs(all).filter((t) => !matched.some((m) => m.info?.id === t.id)) : [];
+  const found = matched.map((f) => ({ ...f, info: f.info ?? spare.shift() }));
+  // Two summers can share one workbook; then each has its own Expenses and Summary.
+  const shared = Object.keys(allFormLinks()).some((y) => Number(y) !== year && spreadsheetId(link(Number(y))) === id);
+  const named = (name: string) => (shared ? `${name} ${year}` : name);
+  const expensesInfo = all.find((t) => t.title === named("Expenses"));
+  let expenses = expensesInfo && ours ? (await sheetsApi.readTabs(id, [expensesInfo]))[0] : null;
   const tabs = await sheetsApi.readTabs(id, found.flatMap((f) => f.info ?? []));
   const [tracker] = await sheetsApi.readTabs(id, [trackerInfo], true);
   const planned: PlannedWeek[] = [];
@@ -155,9 +162,16 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
       const made = newWeekTab(week, newId(Number(week.start.replace(/-/g, ""))));
       requests.push(...made.requests);
       tab = made.tab;
-    } else if (ours && tab.title !== tabTitle(week) && !all.some((t) => t.title === tabTitle(week)) && week.oldDates?.length) {
-      requests.push({ updateSheetProperties: { properties: { sheetId: tab.id, title: tabTitle(week) }, fields: "title" } }); // its dates were changed
-      tab = { ...tab, title: tabTitle(week) };
+      if (expenses) {
+        const added = addRevenueLine(expenses, { title: tab.title, view: readWeekTab(tab)! });
+        requests.push(...added.requests);
+        expenses = added.tab;
+      }
+    } else if (ours) {
+      // Its dates were just set, or changed.
+      const rename = tab.title !== tabTitle(week) && !all.some((t) => t.title === tabTitle(week));
+      requests.push(...dateTab(tab, week, rename));
+      if (rename) tab = { ...tab, title: tabTitle(week) };
     }
     const view = readWeekTab(tab);
     if (view) planned.push({ week, view, add: ours && week.end >= campToday() });
@@ -167,20 +181,20 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
   const signups = buildSignups(everyone, cards, answers, year, new Set(weeks.map((w) => w.id)));
   const plan = planChanges(signups, planned, tracker, ours);
   requests.push(...plan.requests);
-  const notes = [...plan.notes, ...unreadable.map((t) => `The "${t}" tab needs its row of headings, with "Student Name" and "Payment Status".`)];
+  const lost = ours && weeks.length ? (parseTracker(tracker.rows, [year]) ?? []).filter((r) => !r.weekIds.length && !r.payment.includes("CANCEL") && r.studentName) : [];
+  const notes = [...plan.notes, ...lost.map((r) => `${r.studentName} is on the sign-up tab, but their dates don't match any week on the website. Check that the form's dates and the website's weeks are the same.`), ...unreadable.map((t) => `The "${t}" tab needs its row of headings, with "Student Name" and "Payment Status".`)];
 
   let remember = () => {};
   if (ours && planned.length) {
-    // Two summers can share one workbook; then each has its own Expenses and Summary.
-    const shared = Object.keys(allFormLinks()).some((y) => Number(y) !== year && spreadsheetId(link(Number(y))) === id);
-    const named = (name: string) => (shared ? `${name} ${year}` : name);
-    if (!all.some((t) => t.title === named("Expenses"))) requests.push(...newExpensesTab(newId(year * 10_000 + 1), named("Expenses"), year));
-    const rows = summaryRows(year, planned.map((p) => ({ label: labelOf(p.week), title: p.view.tab.title, view: p.view })), named("Expenses"), plan.owedCents);
-    const summary = all.find((t) => t.title === named("Summary"));
+    if (!expensesInfo) requests.push(...newExpensesTab(newId(year * 10_000 + 1), named("Expenses"), year));
+    const shown = planned.map((p) => ({ label: labelOf(p.week), title: p.view.tab.title, view: p.view }));
+    const totals = expenses && fillExpenses(expenses, shown, plan.owedCents);
+    const summary = totals ? null : all.find((t) => t.title === named("Summary"));
     const summaryId = summary?.id ?? newId(year * 10_000 + 2);
-    const print = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
-    if (!summary) requests.push(...newSummaryTab(summaryId, named("Summary")));
-    if (!summary || lastSummary.get(`${id}|${year}`) !== print) requests.push(...writeSummary(summaryId, rows));
+    if (!totals && !summary) requests.push(...newSummaryTab(summaryId, named("Summary")));
+    const write = totals ?? writeSummary(summaryId, summaryRows(year, shown, named("Expenses"), plan.owedCents));
+    const print = createHash("sha256").update(JSON.stringify(write)).digest("hex");
+    if ((!totals && !summary) || lastSummary.get(`${id}|${year}`) !== print) requests.push(...write);
     remember = () => { lastSummary.set(`${id}|${year}`, print); };
   }
   if (!dryRun) {

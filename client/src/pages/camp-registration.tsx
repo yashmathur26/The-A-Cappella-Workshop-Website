@@ -880,7 +880,7 @@ export default function Register() {
                     <div className="mb-6">
                       <div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <h3 className={`text-xl font-bold ${isClosed ? 'text-ink/75' : 'text-brand'}`}>Week {number}: <span className="font-normal">{week.label}</span></h3>
+                          <h3 className={`text-xl font-bold ${isClosed ? 'text-ink/75' : 'text-brand'}`}>{week.name ?? <>Week {number}: <span className="font-normal">{week.label}</span></>}</h3>
                           {isClosed && (
                             <span className="px-2.5 py-1 text-sm font-bold bg-mist text-ink/75 border border-line rounded-full">
                               {weekStatus === 'in-progress' ? 'In session' : 'Completed'}
@@ -895,7 +895,7 @@ export default function Register() {
                           <div className="mt-2">
                             <span className="flex items-start gap-2 text-base text-ink/75">
                               <MapPin className="mt-1 h-4 w-4 shrink-0" />
-                              {week.venue} - {week.address}
+                              {week.venue === week.address ? `Location: ${week.venue.toLowerCase()}` : `${week.venue} - ${week.address}`}
                             </span>
                           </div>
                       </div>
@@ -932,10 +932,10 @@ export default function Register() {
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="bg-mist rounded-lg p-5 sm:p-6">
                         <div className="mb-1 flex items-baseline justify-between">
-                          <span className="font-semibold text-ink">Full Payment</span>
+                          <span className="font-semibold text-ink">{week.price === 0 ? 'Free' : 'Full Payment'}</span>
                           <span className="text-2xl font-bold text-ink">${week.price}</span>
                         </div>
-                        <p className="text-base text-ink/75 mb-5">Pay today, no additional fees</p>
+                        <p className="text-base text-ink/75 mb-5">{week.price === 0 ? 'Nothing to pay today' : 'Pay today, no additional fees'}</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           disabled={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
@@ -954,7 +954,7 @@ export default function Register() {
                         />
                       </div>
                       
-                      <div className="bg-mist rounded-lg p-5 sm:p-6">
+                      {week.price > 0 && <div className="bg-mist rounded-lg p-5 sm:p-6">
                         <div className="mb-1 flex items-baseline justify-between">
                           <span className="font-semibold text-ink">Deposit</span>
                           <span className="text-2xl font-bold text-ink">${DEPOSIT_DOLLARS}</span>
@@ -976,7 +976,7 @@ export default function Register() {
                               : 'bg-brand hover:bg-brand-deep text-white transition-colors'
                           }
                         />
-                      </div>
+                      </div>}
                     </div>
                     )}
                   </Panel>

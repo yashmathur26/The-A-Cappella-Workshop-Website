@@ -64,10 +64,11 @@ function fromSettings(location: Location): Pick<LocationData, 'weeks' | 'venues'
     if (known) known.weeks.push(week);
     else venues.push({ name: week.venue, address: week.address, weeks: [week], mapUrl: MAPS[week.address] ?? `https://www.google.com/maps?q=${encodeURIComponent(`${week.venue}, ${week.address}`)}&output=embed` });
   }
-  // Before this summer's weeks are added, last summer's prices are the best guide.
-  const all = settings.camps.weeks.filter((w) => w.location === location);
+  // Before this summer's weeks and prices are added, last summer's prices are the best guide.
+  const all = settings.camps.weeks.filter((w) => w.location === location && w.price > 0);
   const latest = all.reduce((year, w) => (w.start > year ? w.start : year), '').slice(0, 4);
-  const priced = weeks.length ? weeks : all.filter((w) => w.start.startsWith(latest));
+  const decided = weeks.filter((w) => w.price > 0);
+  const priced = decided.length ? decided : all.filter((w) => w.start.startsWith(latest));
   return {
     weeks,
     venues,

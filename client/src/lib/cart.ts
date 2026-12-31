@@ -45,7 +45,8 @@ export class CartManager {
       const week = findWeek(item.weekId);
       const onSale = week && weeksFor(week.location).some((w) => w.id === week.id && w.status === 'open');
       if (!onSale || isWeekClosed(item.weekId)) return [];
-      return [{ ...item, label: weekLabel(week), price: item.paymentType === 'deposit' ? DEPOSIT_DOLLARS : week.price }];
+      const paymentType = week.price === 0 ? 'full' as const : item.paymentType;
+      return [{ ...item, paymentType, label: weekLabel(week), price: paymentType === 'deposit' ? DEPOSIT_DOLLARS : week.price }];
     });
     if (JSON.stringify(now) !== JSON.stringify(items)) this.setCart(now);
     return now;

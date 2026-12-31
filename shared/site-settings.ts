@@ -30,16 +30,22 @@ const words = (label: string, max: number) => z.string().trim().min(1, `${label}
 export const campWeekSchema = z.object({
   id: z.string().regex(/^(lex|nw|way)-[a-z0-9-]{1,30}$/),
   location: z.enum(["lexington", "newton-wellesley", "wayland"]),
+  /** Shown instead of the dates while they aren't decided, like "Week 1". `start` and `end` are then only a guess, for putting weeks in order. */
+  name: words("The name", 40).optional(),
   start: day,
   end: day,
-  price: z.number({ message: "Enter a price" }).gt(DEPOSIT_DOLLARS, "The price must be more than the $150 deposit").max(5000, "That price is too high"),
+  /** $0 is only for a week whose dates aren't decided. */
+  price: z.number({ message: "Enter a price" }).min(0, "Enter a price").max(5000, "That price is too high"),
   venue: words("The place", 120),
   address: words("The address", 200),
   /** hidden: not on the website, but still on record for anyone who signed up. */
   status: z.enum(["open", "full", "hidden"]),
   /** Dates it had before, so older rows on the tracker sheet still match it. Kept by the server. */
   oldDates: z.array(z.object({ start: day, end: day })).max(20).optional(),
-}).refine((w) => w.end >= w.start, { message: "The last day is before the first day", path: ["end"] })
+  /** What it was called before it had dates. Kept by the server, like oldDates. */
+  oldName: z.string().max(40).optional(),
+}).refine((w) => w.price > DEPOSIT_DOLLARS || (w.price === 0 && Boolean(w.name)), { message: "The price must be more than the $150 deposit", path: ["price"] })
+  .refine((w) => w.end >= w.start, { message: "The last day is before the first day", path: ["end"] })
   .refine((w) => Date.parse(w.end) - Date.parse(w.start) <= 13 * 86_400_000, { message: "A camp week can't be longer than two weeks", path: ["end"] });
 export type CampWeekSetting = z.infer<typeof campWeekSchema>;
 
@@ -145,8 +151,9 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 export const locationsWithoutForm = (camps: CampsSetting, forms: FormsSetting) =>
   SHOWN_LOCATIONS.filter((l) => !forms[camps.year]?.[l.id] && camps.weeks.some((w) => w.location === l.id && w.status !== "hidden" && Number(w.start.slice(0, 4)) === camps.year));
 
-/** "August 3–7, 2026" or "June 29–July 3, 2026" */
-export function weekLabel({ start, end }: { start: string; end: string }): string {
+/** "August 3–7, 2026" or "June 29–July 3, 2026", or its name while it has no dates. */
+export function weekLabel({ start, end, name }: { start: string; end: string; name?: string }): string {
+  if (name) return name;
   const [year, m1, d1] = start.split("-").map(Number);
   const [, m2, d2] = end.split("-").map(Number);
   return `${MONTHS[m1 - 1]} ${d1}–${m1 === m2 ? "" : `${MONTHS[m2 - 1]} `}${d2}, ${year}`;
