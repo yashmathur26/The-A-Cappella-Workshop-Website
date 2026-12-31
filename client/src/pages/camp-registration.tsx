@@ -9,7 +9,7 @@ import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
-import { bookedWeeks, CartChild, ChildPicker, sameName, type PickedChild } from '@/components/ChildPicker';
+import { bookedWeeks, ChildCounter, ChildPicker, readChildCount, sameName, saveChildCount, type ChildCount, type PickedChild } from '@/components/ChildPicker';
 import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
@@ -71,6 +71,9 @@ const drawerPanel: Variants = {
   exit: { y: '100%', transition: { duration: 0.25 } },
 };
 
+/** Glides there, or jumps for anyone who has asked their device for less motion (see index.css). */
+const goTo = (id: string, wait = 0) => void window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), wait);
+
 /** apiRequest errors read `403: {"message":"..."}`; show only the message. */
 function serverMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : '';
@@ -112,13 +115,15 @@ export default function Register() {
   const [isGuest] = useState(isGuestCheckout);
   const { data: session } = useSession();
   // Children this parent has signed up before. The page works the same without them.
-  const { data: family } = useQuery<DashboardData>({
+  const { data: family, isLoading: familyLoading } = useQuery<DashboardData>({
     queryKey: ['/api/parent/dashboard'], queryFn: () => api('GET', '/api/parent/dashboard'), enabled: Boolean(session?.user) && WEEKS_ANNOUNCED, retry: false,
   });
   const campers = family?.campers ?? [];
   // From "Register another child" and "Add a week" on the dashboard.
   const [child, setChild] = useState<PickedChild>(() => new URLSearchParams(window.location.search).get('child'));
   const pickedCamper = campers.find((c) => c.id === child);
+  const [childCount, setChildCount] = useState(readChildCount);
+  const changeChildCount = (count: ChildCount) => { saveChildCount(count); setChildCount(count); };
   const booked = new Map(bookedWeeks(pickedCamper).map((w) => [w.weekId, w]));
   
   const [sessionId] = useState(() => {
@@ -169,6 +174,28 @@ export default function Register() {
     }, 350);
     return () => clearTimeout(t);
   }, []);
+
+  // Past the banner to the first question, once we know what that is.
+  const arrived = useRef(false);
+  const firstStep = campers.length > 0 && !pickedCamper ? 'who' : 'choose-weeks';
+  const ready = WEEKS_ANNOUNCED && Boolean(session) && !familyLoading;
+  useEffect(() => {
+    if (!ready || arrived.current) return;
+    const timer = setTimeout(() => {
+      arrived.current = true;
+      // Not for a link to one week, or someone already reading or further along.
+      if (!window.location.hash && window.scrollY < 10 && !document.getElementById('registration-form')) goTo(firstStep);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [ready, firstStep]);
+  // Pressing Register again while already here.
+  useEffect(() => {
+    const again = (e: MouseEvent) => {
+      if (ready && (e.target as Element).closest?.('a[href="/camp-registration"]')) goTo(firstStep, 50);
+    };
+    document.addEventListener('click', again);
+    return () => document.removeEventListener('click', again);
+  }, [ready, firstStep]);
 
   useEffect(() => {
     setCart(CartManager.getCart());
@@ -307,6 +334,9 @@ export default function Register() {
       
       setCart(CartManager.getCart());
       window.dispatchEvent(new Event('cartUpdated'));
+      // On to the form, after a moment to see "Added".
+      setShowForm(true);
+      goTo('registration-form', 600);
     }
   };
 
@@ -889,15 +919,16 @@ export default function Register() {
           </div>
         </Panel>
         
-        {WEEKS_ANNOUNCED && campers.length > 0 && <ChildPicker campers={campers} picked={child} onPick={pickChild} />}
+        {WEEKS_ANNOUNCED && campers.length > 0 && <ChildPicker campers={campers} picked={child} onPick={pickChild} onNext={() => goTo('choose-weeks', 200)} />}
 
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-14 lg:space-y-20 w-full">
             {/* Step 1: Choose Weeks */}
-            <section className="w-full">
+            <section id="choose-weeks" className="w-full scroll-mt-28">
               <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
-              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.{campers.length === 0 && ' Signing up more than one child? Do one at a time. You can add the next one right after you pay.'}</p>
+              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
+              <ChildCounter className="mb-8 rounded-lg border border-line p-4 lg:hidden" count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -1035,19 +1066,23 @@ export default function Register() {
             {showForm && (
               <motion.section
                 id="registration-form"
-                className="w-full scroll-mt-28"
+                className="min-h-screen w-full scroll-mt-28"
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
               >
                 <motion.h2
-                  className="display text-2xl lg:text-3xl mb-8 text-brand"
+                  className="display text-2xl lg:text-3xl mb-2 text-brand"
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
                 >
                   Step 2: Complete Registration Form
                 </motion.h2>
+                <p className="mb-8 text-lg">
+                  Want more than one week?{' '}
+                  <button type="button" onClick={() => goTo('choose-weeks')} className="link-drawn py-2 font-bold text-brand">Choose another week</button>
+                </p>
 
                 {formSubmitted && (
                   <Panel className={`px-6 pb-4 pt-6 sm:px-8 sm:pb-5 sm:pt-8 ${useGoogleForm ? 'mb-6' : ''}`}>
@@ -1166,7 +1201,6 @@ export default function Register() {
                   {cartItems.map(item => (
                     <motion.div
                       key={item.weekId}
-                      layout
                       variants={cartRow}
                       initial="hidden"
                       animate="show"
@@ -1192,7 +1226,7 @@ export default function Register() {
                 )}
               </div>
               
-              {cartItems.length > 0 && <CartChild name={childName.trim() || pickedCamper?.name || ''} />}
+              <ChildCounter className="mb-6" count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
 
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
@@ -1395,7 +1429,7 @@ export default function Register() {
                 ))}
               </div>
 
-              <CartChild name={childName.trim() || pickedCamper?.name || ''} />
+              <ChildCounter count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
 
               {/* Contact from form - Mobile */}
               {showForm && (

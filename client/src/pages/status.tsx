@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { setWantsAnotherChild, wantsAnotherChild } from '@/components/ChildPicker';
+import { ANY_TIME, readChildCount, saveChildCount } from '@/components/ChildPicker';
 import { GuestAccount } from '@/components/GuestAccount';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { CartManager } from '@/lib/cart';
@@ -16,8 +16,13 @@ export default function Status() {
   const [isSuccess, setIsSuccess] = useState(false);
   const { data: session } = useSession();
   const [stay, setStay] = useState(false);
-  // Ticked in the cart before paying.
-  const [another] = useState(() => WEEKS_ANNOUNCED && wantsAnotherChild());
+  // How many children they said in the cart. Only a cart that was just paid for
+  // counts, so reloading this page doesn't skip a child.
+  const [count] = useState(() => {
+    const { total, done } = readChildCount();
+    return { total, done: done + (CartManager.getCartCount() ? 1 : 0) };
+  });
+  const another = WEEKS_ANNOUNCED && count.done > 0 && count.done < count.total;
   // Stays on while a guest finishes their account, although the code signs them in partway.
   const [asGuest, setAsGuest] = useState(false);
   if (session?.configured && !session.user && !asGuest) setAsGuest(true);
@@ -39,8 +44,8 @@ export default function Status() {
     
     // Clear cart on successful payment
     if (success) {
+      if (CartManager.getCartCount()) saveChildCount(count);
       CartManager.clearCart();
-      setWantsAnotherChild(false);
       // The next child's form is a new one.
       localStorage.removeItem('registration-session-id');
       console.log('🛒 Cart cleared after successful payment');
@@ -88,14 +93,15 @@ export default function Status() {
           </div>
 
           <div className="mt-10 flex flex-col gap-3 sm:flex-row">
-            {another && <Link href={NEXT_CHILD} className="btn">Sign up my next child</Link>}
+            {another && <Link href={NEXT_CHILD} className="btn">Sign up child {count.done + 1} of {count.total}</Link>}
             {session?.user && !asGuest && <Link href={ACCOUNT} className={another ? 'btn btn-line' : 'btn'}>Go to my account</Link>}
             {WEEKS_ANNOUNCED && !another && <Link href={NEXT_CHILD} className="btn btn-line">Register another child</Link>}
             <Link href="/" className={session?.configured || another ? 'btn btn-line' : 'btn'}>Return to Home</Link>
           </div>
+          {!another && WEEKS_ANNOUNCED && <p className="mt-6">{ANY_TIME}</p>}
           {movingOn && (
             <p role="status" className="mt-4">
-              {another ? "Taking you to your next child's sign-up" : 'Taking you to your account'} in a few seconds.{' '}
+              {another ? `Taking you to child ${count.done + 1}'s sign-up` : 'Taking you to your account'} in a few seconds.{' '}
               <button type="button" onClick={() => setStay(true)} className="link-drawn py-2 font-bold text-brand">Stay on this page</button>
             </p>
           )}
