@@ -18,4 +18,7 @@ export const IGNORED_SESSIONS = new Set([
   "cs_live_a1uSQYwnEzJCl0w0vb9knvx5DmthNpSxTAUiCNLdzpYg22hAqRj26GLw6t",
   "cs_live_b1YDQgkYkCiBW1pu94QmIOFCY6E7413BHlpwdRQmCkvE947TaTS8VjUzKI",
   "cs_live_a19pUJ9dCVLzEHhOpuAtrTxY86yvMHvGrJYaIKSsZwI3A05GOxzz7zKKoP",
+  // Free test sign-ups on the live site, December 31, 2026.
+  "cs_live_agW8zA84rTF1M470hxQjqeqdgYS8NxxDTUbSXme3j9AeADks8cANV9r5Ec",
+  "cs_live_agbLHNNj1OT2TavD7vn9fmw2TF8NzvySDDVUXRwQEeG9wg1UzfoEPVh1zK",
 ]);
