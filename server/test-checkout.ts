@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import type Stripe from "stripe";
+import type { CampsSetting } from "@shared/site-settings";
 
 /**
  * Free sign-ups for testing on localhost. Under `npm run dev` checkout skips
@@ -13,6 +14,10 @@ import type Stripe from "stripe";
  * gets here.
  */
 export const isFreeCheckout = () => process.env.NODE_ENV === "development";
+
+/** A $0 week has no deposit or balance to try, so on localhost it costs a pretend $500. */
+export const withTestPrices = (camps: CampsSetting): CampsSetting =>
+  isFreeCheckout() ? { ...camps, weeks: camps.weeks.map((w) => (w.price === 0 ? { ...w, price: 500 } : w)) } : camps;
 
 const FILE = path.join(process.cwd(), ".local", "test-registrations.json");
 

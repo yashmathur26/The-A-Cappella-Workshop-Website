@@ -7,6 +7,7 @@ import {
 } from "@shared/site-settings";
 import { DEFAULT_CODES } from "./default-codes";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
+import { withTestPrices } from "./test-checkout";
 
 const codesSchema = z.array(promoCodeSchema).max(2000).refine((c) => new Set(c.map((x) => x.code)).size === c.length, "That code is already on the list");
 
@@ -56,7 +57,8 @@ function use(rows: { key: string; value: unknown; updated_at: string }[]) {
   const { camps, staff, gallery, faq, forms } = current;
   const registration = Object.fromEntries(Object.entries(forms).map(([year, f]) =>
     [year, { lexington: f.lexington, "newton-wellesley": f["newton-wellesley"], wayland: f.wayland }]));
-  applySettings({ camps, staff, gallery, faq, forms: registration });
+  // Only what the pages use: `current`, which the admin page edits and saves, keeps the real prices.
+  applySettings({ camps: withTestPrices(camps), staff, gallery, faq, forms: registration });
 }
 
 const memory = new Map<string, { key: string; value: unknown; updated_at: string }>(); // while Supabase isn't connected
