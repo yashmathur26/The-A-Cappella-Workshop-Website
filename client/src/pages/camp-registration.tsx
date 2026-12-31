@@ -9,12 +9,12 @@ import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
-import { bookedWeeks, ChildCounter, ChildPicker, readChildCount, sameName, saveChildCount, type ChildCount, type PickedChild } from '@/components/ChildPicker';
+import { bookedWeeks, ChildChooser, readChildCount, sameName, saveChildCount, type ChildCount, type PickedChild } from '@/components/ChildPicker';
 import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT, FREE_CHECKOUT_NOTE } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
-import { goToLoginBeforePaying, isGuestCheckout, rememberGuestEmail, takeResumeDetails } from '@/lib/checkout-resume';
+import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
 import { RegistrationForm } from '@/components/RegistrationForm';
 import { useToast } from '@/hooks/use-toast';
@@ -112,7 +112,6 @@ export default function Register() {
   const [useGoogleForm, setUseGoogleForm] = useState(false);
   const showGoogleForm = useCallback(() => setUseGoogleForm(true), []);
   const [isResuming, setIsResuming] = useState(false);
-  const [isGuest] = useState(isGuestCheckout);
   const { data: session } = useSession();
   // Children this parent has signed up before. The page works the same without them.
   const { data: family, isLoading: familyLoading } = useQuery<DashboardData>({
@@ -177,25 +176,29 @@ export default function Register() {
 
   // Past the banner to the first question, once we know what that is.
   const arrived = useRef(false);
-  const firstStep = campers.length > 0 && !pickedCamper ? 'who' : 'choose-weeks';
+  const childKnown = Boolean(pickedCamper);
+  const goToFirstStep = useCallback(() => {
+    const asked = document.getElementById('who')?.offsetParent; // only shown on phones
+    goTo(asked && !childKnown ? 'who' : 'choose-weeks');
+  }, [childKnown]);
   const ready = WEEKS_ANNOUNCED && Boolean(session) && !familyLoading;
   useEffect(() => {
     if (!ready || arrived.current) return;
     const timer = setTimeout(() => {
       arrived.current = true;
       // Not for a link to one week, or someone already reading or further along.
-      if (!window.location.hash && window.scrollY < 10 && !document.getElementById('registration-form')) goTo(firstStep);
+      if (!window.location.hash && window.scrollY < 10 && !document.getElementById('registration-form')) goToFirstStep();
     }, 600);
     return () => clearTimeout(timer);
-  }, [ready, firstStep]);
+  }, [ready, goToFirstStep]);
   // Pressing Register again while already here.
   useEffect(() => {
     const again = (e: MouseEvent) => {
-      if (ready && (e.target as Element).closest?.('a[href="/camp-registration"]')) goTo(firstStep, 50);
+      if (ready && (e.target as Element).closest?.('a[href="/camp-registration"]')) goToFirstStep();
     };
     document.addEventListener('click', again);
     return () => document.removeEventListener('click', again);
-  }, [ready, firstStep]);
+  }, [ready, goToFirstStep]);
 
   useEffect(() => {
     setCart(CartManager.getCart());
@@ -308,6 +311,10 @@ export default function Register() {
     setFormSubmitted(false);
     setChildName('');
   };
+
+  // To the form if a week is already chosen, otherwise to the weeks.
+  const afterPicking = () => window.setTimeout(() => goTo(CartManager.getCartCount() && document.getElementById('registration-form') ? 'registration-form' : 'choose-weeks'), 200);
+  const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: childName.trim() || pickedCamper?.name || '' };
 
   const addWeekToCart = (weekId: string, paymentType: 'full' | 'deposit') => {
     const week = WEEKS.find(w => w.id === weekId);
@@ -598,14 +605,12 @@ export default function Register() {
       return;
     }
 
-    // Last step before Stripe: log in, create an account, or carry on as a guest.
+    // Last step before Stripe: log in or create an account.
     const contact = { parentEmail: parentEmail.trim(), childName: childName.trim(), parentName: parentName.trim() };
-    if (session?.configured && !session.user && !isGuest) {
+    if (session?.configured && !session.user) {
       goToLoginBeforePaying(contact);
       return;
     }
-
-    if (isGuest && !session?.user) rememberGuestEmail(contact.parentEmail);
 
     // Go directly to Stripe checkout
     setIsLoading(true);
@@ -619,7 +624,6 @@ export default function Register() {
         parentEmail: contact.parentEmail,
         childName: contact.childName,
         parentName: contact.parentName || undefined,
-        guest: isGuest && !session?.user ? true : undefined,
       });
       
       const data = await response.json();
@@ -650,14 +654,14 @@ export default function Register() {
     }
   };
 
-  // Registering starts with signing in, or choosing to carry on as a guest.
+  // Registering starts with signing in or making an account.
   // While weeks are unannounced the page is only information, so it stays open.
   useEffect(() => {
-    if (!session?.configured || session.user || isGuest) return;
+    if (!session?.configured || session.user) return;
     if (!WEEKS_ANNOUNCED && !session.preview) return;
     const here = window.location.pathname + window.location.search + window.location.hash;
     window.location.replace(`/login?next=${encodeURIComponent(here)}`);
-  }, [session, isGuest]);
+  }, [session]);
 
   // Back from logging in: restore the details and carry on to payment.
   useEffect(() => {
@@ -671,11 +675,11 @@ export default function Register() {
     setIsResuming(true);
   }, []);
   useEffect(() => {
-    if (!isResuming || !(session?.user || isGuest) || !formSubmitted || cart.length === 0) return;
+    if (!isResuming || !session?.user || !formSubmitted || cart.length === 0) return;
     setIsResuming(false);
     void proceedToPayment();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isResuming, isGuest, session, formSubmitted, cart]);
+  }, [isResuming, session, formSubmitted, cart]);
 
   const startPaymentMonitoring = (sessionId: string) => {
     let checkCount = 0;
@@ -753,6 +757,18 @@ export default function Register() {
 
 
   const scrollToForm = () => document.getElementById('registration-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // The phone's one button: the form, then contact details if they're missing, then payment.
+  const haveContact = Boolean(parentEmail.trim() && childName.trim());
+  const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : 'Proceed to Checkout';
+  const nextOnPhone = () => {
+    setShowMobileCart(false);
+    if (!formSubmitted) {
+      setShowForm(true);
+      goTo('registration-form', 150);
+    } else if (!haveContact) setShowContactModal(true);
+    else void proceedToPayment();
+  };
 
   const cartItems = CartManager.getCartItems();
   const cartSubtotal = CartManager.getCartSubtotal();
@@ -919,7 +935,8 @@ export default function Register() {
           </div>
         </Panel>
         
-        {WEEKS_ANNOUNCED && campers.length > 0 && <ChildPicker campers={campers} picked={child} onPick={pickChild} onNext={() => goTo('choose-weeks', 200)} />}
+        {/* On a computer this is in the cart, next to the weeks. */}
+        {WEEKS_ANNOUNCED && <div id="who" className="mb-12 w-full max-w-3xl scroll-mt-24 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} onNext={afterPicking} /></div>}
 
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
@@ -928,7 +945,6 @@ export default function Register() {
             <section id="choose-weeks" className="w-full scroll-mt-28">
               <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
               <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
-              <ChildCounter className="mb-8 rounded-lg border border-line p-4 lg:hidden" count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
               <motion.div
                 className="grid gap-6 w-full"
                 variants={staggerList}
@@ -1191,8 +1207,9 @@ export default function Register() {
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <Panel className="p-6 sticky top-28">
+            <Panel className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto p-6">
               <h3 className="mb-5 text-2xl font-black text-brand">Your Cart</h3>
+              <ChildChooser {...chooser} onNext={afterPicking} className="mb-6 border-t border-line pt-5" />
               <div className="mb-6 border-t border-line">
                 {cartItems.length === 0 ? (
                   <p className="pt-5 text-ink/75">No weeks selected</p>
@@ -1226,8 +1243,6 @@ export default function Register() {
                 )}
               </div>
               
-              <ChildCounter className="mb-6" count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
-
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
                 <div className="mb-6 space-y-4">
@@ -1349,20 +1364,6 @@ export default function Register() {
 
       </div>
 
-      {/* Mobile Floating Cart Button - Only shows when cart has items */}
-      {cartItems.length > 0 && (
-        <div className="lg:hidden fixed bottom-20 right-4 z-50">
-          <button
-            onClick={() => setShowMobileCart(true)}
-            className="bg-brand hover:bg-brand-deep text-white rounded-full p-4 flex items-center gap-2 transition-all transform hover:scale-105 opacity-100"
-          >
-            <ShoppingCart size={20} />
-            <span className="font-semibold">{cartItems.length}</span>
-            <span className="hidden sm:inline">item{cartItems.length !== 1 ? 's' : ''}</span>
-          </button>
-        </div>
-      )}
-
       {/* Mobile Cart Drawer */}
       <AnimatePresence>
       {showMobileCart && (
@@ -1384,12 +1385,13 @@ export default function Register() {
             initial="hidden"
             animate="show"
             exit="exit"
-            className="absolute bottom-0 left-0 right-0 bg-white border-t border-line rounded-t-2xl max-h-[80vh] overflow-y-auto">
-            <div className="p-4 border-b border-line flex justify-between items-center sticky top-0 bg-white">
+            className="absolute bottom-0 left-0 right-0 bg-white border-t border-line rounded-t-2xl max-h-[88dvh] overflow-y-auto">
+            <div className="p-4 border-b border-line flex justify-between items-center sticky top-0 z-10 bg-white">
               <h3 className="text-xl font-bold text-ink">Your Cart</h3>
               <button
                 onClick={() => setShowMobileCart(false)}
-                className="text-ink/75 hover:text-ink"
+                aria-label="Close cart"
+                className="-mr-2 grid h-11 w-11 place-items-center text-ink/75 hover:text-ink"
               >
                 <X size={24} />
               </button>
@@ -1420,8 +1422,8 @@ export default function Register() {
                         removeWeekFromCart(item.weekId);
                         if (cartItems.length === 1) setShowMobileCart(false);
                       }}
-                      className="ml-3 p-1 text-red-700 hover:bg-red-100 rounded transition-colors"
-                      title="Remove from cart"
+                      className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded text-ink/70 transition-colors hover:text-red-700"
+                      aria-label={`Remove ${item.label}`}
                     >
                       <X size={16} />
                     </button>
@@ -1429,13 +1431,13 @@ export default function Register() {
                 ))}
               </div>
 
-              <ChildCounter count={childCount} name={childName.trim() || pickedCamper?.name || ''} onChange={changeChildCount} />
+              <ChildChooser {...chooser} onNext={() => { setShowMobileCart(false); afterPicking(); }} />
 
               {/* Contact from form - Mobile */}
               {showForm && (
                 <div className="border-t border-line pt-4 space-y-4">
                   {!formSubmitted ? (
-                    <p className="text-ink/75 text-sm">Complete the form above; your contact info will be filled from the form.</p>
+                    <p className="text-ink/75 text-sm">Complete the registration form to continue.</p>
                   ) : parentEmail.trim() && childName.trim() && !showManualEntry ? (
                     <div className="space-y-3">
                       <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-1">
@@ -1506,7 +1508,7 @@ export default function Register() {
               )}
 
               {/* Total */}
-              <div className="border-t border-line pt-4">
+              <div className="sticky bottom-0 -mx-4 !-mb-4 border-t border-line bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
                 {hasDiscount && (
                   <div className="space-y-2 mb-4 text-sm">
                     <div className="flex justify-between text-ink/85">
@@ -1524,33 +1526,9 @@ export default function Register() {
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
                 
-                {/* Mobile Checkout Button in Drawer */}
-                {showForm && (
-                  <Button
-                    className={`w-full border-0 rounded-lg py-3 font-semibold text-white ${
-                      !formSubmitted || !parentEmail.trim() || !childName.trim()
-                        ? 'bg-slate-500 cursor-not-allowed'
-                        : 'bg-brand hover:bg-brand-deep'
-                    }`}
-                    onClick={() => {
-                      if (formSubmitted && parentEmail.trim() && childName.trim()) {
-                        setShowMobileCart(false);
-                        proceedToPayment();
-                      } else {
-                        toast({
-                          title: "Contact info needed",
-                          description: "Fill in the contact info fields in the cart to continue.",
-                          variant: "destructive",
-                        });
-                      }
-                    }}
-                    disabled={!formSubmitted || !parentEmail.trim() || !childName.trim()}
-                  >
-                    {!formSubmitted ? '⏳ Complete Form First' :
-                     !parentEmail.trim() || !childName.trim() ? '⏳ Waiting for form info...' :
-                     'Proceed to Checkout'}
-                  </Button>
-                )}
+                <Button className="h-12 w-full rounded-lg border-0 bg-brand text-lg font-semibold text-white hover:bg-brand-deep" onClick={nextOnPhone} disabled={isLoading}>
+                  {nextLabel}
+                </Button>
               </div>
             </div>
           </motion.div>
@@ -1558,55 +1536,23 @@ export default function Register() {
       )}
       </AnimatePresence>
 
-      {/* Mobile "Proceed to Step 2" Button - Fixed at bottom, only shows when cart has items and form not shown */}
-      {cartItems.length > 0 && !showForm && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-line p-4">
-          <Button
-            className="w-full border-0 rounded-lg py-4 font-semibold text-lg bg-brand hover:bg-brand-deep text-white opacity-100"
-            onClick={() => {
-              setShowForm(true);
-              // Auto scroll to the registration form
-              setTimeout(() => {
-                const formSection = document.getElementById('registration-form');
-                if (formSection) {
-                  formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-              }, 100);
-            }}
+      {/* Phones: the cart and the next step, always in reach */}
+      {cartItems.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex gap-3 border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setShowMobileCart(true)}
+            aria-label={`Open cart, ${cartItems.length} week${cartItems.length === 1 ? '' : 's'}`}
+            className="flex h-12 shrink-0 items-center gap-2 rounded-lg border-2 border-brand px-4 font-bold text-brand"
           >
-            Next — Fill out form
-          </Button>
-        </div>
-      )}
-
-      {/* Mobile Checkout Button - Shows when form is shown */}
-      {cartItems.length > 0 && showForm && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-line p-4">
+            <ShoppingCart size={20} aria-hidden /> {cartItems.length}
+          </button>
           <Button
-            className={`w-full border-0 rounded-lg py-4 font-semibold text-lg text-white opacity-100 ${
-              formSubmitted && parentEmail.trim() && childName.trim()
-                ? 'bg-brand hover:bg-brand-deep'
-                : 'bg-brand hover:bg-brand-deep'
-            }`}
-            onClick={() => {
-              if (formSubmitted && parentEmail.trim() && childName.trim()) {
-                proceedToPayment();
-              } else if (formSubmitted) {
-                setShowContactModal(true);
-              } else {
-                // Not submitted yet — take them straight to the form.
-                const formSection = document.getElementById('registration-form');
-                if (formSection) {
-                  formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-              }
-            }}
+            className="h-12 flex-1 rounded-lg border-0 bg-brand text-lg font-semibold text-white hover:bg-brand-deep"
+            onClick={nextOnPhone}
             disabled={isLoading}
           >
-            {isLoading ? 'Processing...' :
-             !formSubmitted ? 'Next — Fill out form' :
-             !parentEmail.trim() || !childName.trim() ? 'Enter Contact Info' :
-             'Proceed to Checkout'}
+            {nextLabel}
           </Button>
         </div>
       )}

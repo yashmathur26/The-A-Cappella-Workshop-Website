@@ -576,7 +576,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Create checkout session for guest checkout
+  // Create checkout session. Paying for camp needs an account.
   app.post("/api/create-checkout-session", express.json(), async (req, res) => {
     try {
       if (!stripe) {
@@ -607,21 +607,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // email, so that email wins over whatever was typed on the form.
       let parentEmail: string = formEmail;
       let parentId = "";
-      const isGuest = req.body.guest === true;
-      if (isGuest) {
-        // Guests get no account now, but the registration is still theirs by
-        // email: it shows up if they ever sign in with this address.
-        parentEmail = String(formEmail).trim().toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
-          return res.status(400).json({ message: "Please enter a valid email address" });
-        }
-      } else if ((await accountsStatus()).configured) {
+      if ((await accountsStatus()).configured) {
         const parent = await getParent(req, res);
         if (!parent) {
           return res.status(401).json({ code: "AUTH_REQUIRED", message: "Please sign in to finish registering." });
         }
         parentEmail = parent.email;
         parentId = parent.id;
+      } else if (process.env.NODE_ENV === "production") {
+        return res.status(503).json({ message: "Sign-in is unavailable right now, so you can't check out. Please try again in a few minutes." });
       }
       const typedEmail = String(formEmail).trim().toLowerCase();
 
@@ -726,7 +720,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const metadata = {
         parentEmail,
         ...(parentId && { parentId }),
-        ...(isGuest && { guest: '1' }),
         ...(parentId && typedEmail !== parentEmail && { formEmail: typedEmail.slice(0, 254) }),
         childName,
         parentName,

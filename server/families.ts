@@ -11,7 +11,7 @@ import { normalizeChildName, type SignupPerson } from "./balance";
 export type Families = { same(emailA: string, emailB: string): boolean; /** One value per family. */ of(email: string): string };
 
 const words = (name: string) => normalizeChildName(name).split(" ").filter(Boolean);
-/** "Jennifer J. Zacharis" and "Jennifer Zacharis". Needs a first and last name. */
+/** "Jennifer A. Sample" and "Jennifer Sample". Needs a first and last name. */
 export function sameParent(a: string, b: string): boolean {
   const x = words(a), y = words(b);
   return x.length > 1 && y.length > 1 && x[0] === y[0] && x[x.length - 1] === y[y.length - 1];

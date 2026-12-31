@@ -1,3 +1,4 @@
+import { VisitorStats } from "@/components/VisitorStats";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { ArrowUpRight } from "lucide-react";
@@ -64,7 +65,7 @@ function Reminders() {
     <section className="mt-12 max-w-3xl">
       <h2 className="text-2xl font-black text-brand">Reminder emails</h2>
       <p className="mt-3">
-        Parents with forms to fill in or money to pay are emailed once a week in the evening, and every 3 days in the last 2 weeks before camp. If Brevo's daily limit runs out, the rest are emailed the next evening.
+        Parents with forms to fill in or money to pay get their first email 2 days after signing up, then one a month. In the last 2 weeks before camp it's once a week, then every day on the weekend before it starts. They go out in the evening and stop as soon as nothing is missing. If Brevo's daily limit runs out, the rest are emailed the next evening.
       </p>
       <p className="mt-2 font-bold">{data.problem ?? `${waiting} There's room for ${data.room} more emails today.`}</p>
     </section>
@@ -131,6 +132,10 @@ function Overview({ year, go }: { year: number; go: (tab: Tab) => void }) {
           </ul>
         </section>
         {camps?.year === year && <Reminders />}
+        <section className="mt-12 max-w-3xl">
+          <h2 className="text-2xl font-black text-brand">Website visitors</h2>
+          <div className="mt-3"><VisitorStats /></div>
+        </section>
       </div>
     </>
   );

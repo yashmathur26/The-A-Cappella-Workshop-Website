@@ -2,7 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CartManager } from "@/lib/cart";
 import { describeRule } from "@shared/promo";
-import { Tag, X } from "lucide-react";
+import { X } from "lucide-react";
 
 interface PromoReferralCodeFieldProps {
   promoCode: string;
@@ -50,13 +50,13 @@ export function PromoReferralCodeField({
           Parent code (e.g. TREE) or teacher/TA name (e.g. Joe)
         </p>
       )}
-      <div className={`flex ${isModal ? "gap-2" : "flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-2"}`}>
+      <div className="flex gap-2">
         <Input
           id={isModal ? "modal-promo-code" : undefined}
           value={promoCode}
           onChange={(e) => onPromoCodeChange(e.target.value)}
           placeholder="Promo or teacher/TA name"
-          className={`${inputClass} flex-1`}
+          className={`${inputClass} min-w-0 flex-1`}
           onKeyDown={handleKeyDown}
           disabled={isApplying}
         />
@@ -75,10 +75,10 @@ export function PromoReferralCodeField({
             type="button"
             onClick={onSubmit}
             disabled={isApplying || !promoCode.trim()}
-            className="px-3 py-2 shrink-0 bg-mist border border-line text-brand rounded hover:bg-mist-deep transition-colors disabled:opacity-50"
+            className="shrink-0 rounded-lg border border-line bg-mist px-4 font-bold text-brand transition-colors hover:bg-mist-deep disabled:text-ink/60"
             aria-label="Apply code"
           >
-            <Tag size={16} />
+            Apply
           </button>
         )}
       </div>

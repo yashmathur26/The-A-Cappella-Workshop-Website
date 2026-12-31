@@ -12,10 +12,9 @@ const ACCOUNT = '/dashboard?view=parent';
 const NEXT_CHILD = '/camp-registration?child=new';
 
 export default function Status() {
-  const [location, navigate] = useLocation();
+  const [location] = useLocation();
   const [isSuccess, setIsSuccess] = useState(false);
   const { data: session } = useSession();
-  const [stay, setStay] = useState(false);
   // How many children they said in the cart. Only a cart that was just paid for
   // counts, so reloading this page doesn't skip a child.
   const [count] = useState(() => {
@@ -26,15 +25,6 @@ export default function Status() {
   // Stays on while a guest finishes their account, although the code signs them in partway.
   const [asGuest, setAsGuest] = useState(false);
   if (session?.configured && !session.user && !asGuest) setAsGuest(true);
-  const next = another ? NEXT_CHILD : ACCOUNT;
-  const movingOn = isSuccess && Boolean(session?.user) && !asGuest && !stay;
-
-  // Long enough to read the page. Replaces it, so Back doesn't return here and move on again.
-  useEffect(() => {
-    if (!movingOn) return;
-    const timer = setTimeout(() => navigate(next, { replace: true }), 8000);
-    return () => clearTimeout(timer);
-  }, [movingOn, navigate, next]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -99,12 +89,6 @@ export default function Status() {
             <Link href="/" className={session?.configured || another ? 'btn btn-line' : 'btn'}>Return to Home</Link>
           </div>
           {!another && WEEKS_ANNOUNCED && <p className="mt-6">{ANY_TIME}</p>}
-          {movingOn && (
-            <p role="status" className="mt-4">
-              {another ? `Taking you to child ${count.done + 1}'s sign-up` : 'Taking you to your account'} in a few seconds.{' '}
-              <button type="button" onClick={() => setStay(true)} className="link-drawn py-2 font-bold text-brand">Stay on this page</button>
-            </p>
-          )}
         </div>
       ) : (
         <div className="max-w-2xl">

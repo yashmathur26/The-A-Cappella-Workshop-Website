@@ -3,7 +3,6 @@ import { FcGoogle } from "react-icons/fc";
 import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { guestEmail } from "@/lib/checkout-resume";
 import { api, ApiError } from "@/lib/session";
 
 type Step = "email" | "code" | "account";
@@ -12,7 +11,7 @@ const RESEND_WAIT_S = 60;
 const SENT_KEY = "guest-code-sent";
 
 /**
- * Shown to guests once they've paid. The code proves the email they paid with
+ * For families who paid without an account, from when that was possible. The code proves the email they paid with
  * is theirs and opens the account holding their registration. New accounts are
  * then asked how they'd like to sign in next time.
  */
@@ -21,7 +20,7 @@ export function GuestAccount({ accountPath, google, preview, confirmedEmail }: {
   /** Already signed in with this email by code, and coming back to finish. */
   confirmedEmail?: string;
 }) {
-  const [paidWith] = useState(() => confirmedEmail ?? guestEmail());
+  const [paidWith] = useState(() => confirmedEmail ?? "");
   const [email, setEmail] = useState(paidWith);
   const [step, setStep] = useState<Step>(confirmedEmail ? "account" : paidWith ? "code" : "email");
   const [code, setCode] = useState("");

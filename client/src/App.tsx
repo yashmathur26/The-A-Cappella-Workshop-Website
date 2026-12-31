@@ -7,7 +7,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Navigation } from "@/components/ui/navigation";
 import { Footer } from "@/components/Footer";
-import { VisitorStats } from "@/components/VisitorStats";
 import { LocationProvider, useLocation as useLocationContext } from "@/contexts/LocationContext";
 import { useVisitTracker } from "@/hooks/use-visit-tracker";
 import Home from "@/pages/home";
@@ -140,12 +139,7 @@ function Router() {
         <Route path="/admin"><Suspense fallback={<div className="min-h-[70vh]" />}><Admin /></Suspense></Route>
         <Route component={NotFound} />
       </Switch>
-      {showFooter && (
-        <Footer>
-          {/* Visitor counter: home pages only */}
-          {(location === '/' || location === '/newton' || location === '/wayland') && <VisitorStats />}
-        </Footer>
-      )}
+      {showFooter && <Footer />}
       {editing && session?.user?.isAdmin && location !== '/admin' && <Suspense fallback={null}><SiteEditor /></Suspense>}
     </>
   );

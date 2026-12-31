@@ -109,7 +109,7 @@ export async function sendRawEmail(
   to: string,
   subject: string,
   htmlContent: string,
-  { brevoOnly = false } = {},
+  { brevoOnly = false, replyTo }: { brevoOnly?: boolean; replyTo?: string } = {},
 ): Promise<boolean> {
   const senderName = process.env.BREVO_SENDER_NAME || "The A Cappella Workshop";
   const senderEmail = resolveSenderEmail();
@@ -122,6 +122,7 @@ export async function sendRawEmail(
         {
           sender: { email: senderEmail, name: senderName },
           to: [{ email: to }],
+          ...(replyTo && { replyTo: { email: replyTo, name: senderName } }),
           subject,
           htmlContent,
         },

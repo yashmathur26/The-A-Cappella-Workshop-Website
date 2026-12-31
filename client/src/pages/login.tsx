@@ -4,7 +4,7 @@ import { FcGoogle } from "react-icons/fc";
 import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { allowsGuest, continueAsGuest, guestEmail, peekResumeDetails } from "@/lib/checkout-resume";
+import { isRegisterPage, peekResumeDetails } from "@/lib/checkout-resume";
 import { api, ApiError, useSession } from "@/lib/session";
 import { safeNextPath } from "@shared/safe-redirect";
 import photo from "@gallery/home/m4.jpg";
@@ -22,7 +22,7 @@ const RESEND_WAIT_S = 60;
 export default function Login() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const next = safeNextPath(params.get("next"));
-  const isRegistering = allowsGuest(next);
+  const isRegistering = isRegisterPage(next);
   const isCheckout = isRegistering && next.includes("resume=1");
 
   const [mode, setMode] = useState<Mode>(() => {
@@ -31,8 +31,8 @@ export default function Login() {
     return "login";
   });
   const [name, setName] = useState("");
-  const [guestDetails] = useState(() => (isCheckout ? peekResumeDetails() : null));
-  const [email, setEmail] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("email") || guestDetails?.parentEmail || guestEmail());
+  const [resumeDetails] = useState(() => (isCheckout ? peekResumeDetails() : null));
+  const [email, setEmail] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("email") || resumeDetails?.parentEmail || "");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState(REDIRECT_ERRORS[params.get("error") ?? ""] ?? "");
@@ -169,14 +169,6 @@ export default function Login() {
   const isCode = mode === "verify" || mode === "enter-code" || mode === "reset-code";
   const startOver: Partial<Record<Mode, Mode>> = { verify: "signup", "enter-code": "code", "reset-code": "forgot" };
 
-  const guest = isRegistering && (
-    <div className="mt-8 border-t border-line pt-7">
-      <button type="button" onClick={() => continueAsGuest(next)} className="btn btn-line w-full">Continue as guest</button>
-      <p className="mt-3 text-base">
-        Pay first. Then we'll email you a code to finish your account and fill in the camp forms.
-      </p>
-    </div>
-  );
   const unavailable = !isLoading && !session?.configured;
 
   return (
@@ -187,7 +179,7 @@ export default function Login() {
 
       <div className="flex justify-center px-6 py-10 sm:py-16 lg:items-center lg:px-14">
         <div className="w-full max-w-md">
-          <h1 className="display text-4xl text-brand">{heading[mode]}</h1>
+          <h1 className="display text-4xl text-brand">{mode === "forgot" && !session?.user ? "Forgot password or email?" : heading[mode]}</h1>
 
           {session?.preview && (
             <p className="mt-5 border-l-4 border-brand-second py-1 pl-4">
@@ -196,15 +188,15 @@ export default function Login() {
           )}
 
           {unavailable ? (
-            <>
             <p className="mt-5 text-lg">
               Parent accounts aren't available right now. To pay a balance, use the{" "}
               <a href="/pay-balance" className="link-drawn font-bold text-brand">balance page</a>.
             </p>
-            {guest}
-            </>
           ) : (
             <>
+              {isRegistering && !isCheckout && isEntry && (
+                <p className="mt-4 text-lg">You need an account to sign up for camp. It's also where you'll pay any balance and fill in the camp forms.</p>
+              )}
               {isCheckout && isEntry && (
                 <p className="mt-4 text-lg">
                   Your registration details are saved. Next is payment. Your account is where you'll pay the balance and fill in camp forms.
@@ -259,7 +251,7 @@ export default function Login() {
               ) : (
                 <form onSubmit={submit} className="mt-6 space-y-5">
                   {mode === "code" && <p className="text-lg">Enter your email and we'll send you a 6-digit code. No password needed, even if you've never made an account.</p>}
-                  {mode === "forgot" && <p className="text-lg">Enter your account email and we'll send you a 6-digit code.</p>}
+                  {mode === "forgot" && <p className="text-lg">Enter your account email and we'll send you a 6-digit code to choose a new password.</p>}
                   {mode === "signup" && (
                     <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} required maxLength={120} />
                   )}
@@ -280,6 +272,11 @@ export default function Login() {
                       hint={mode === "login" ? undefined : "At least 8 characters"}
                     />
                   )}
+                  {mode === "login" && (
+                    <div className="!mt-1 text-right">
+                      <button type="button" className="py-2 text-base font-bold text-brand" onClick={() => go("forgot")}>Forgot password or email?</button>
+                    </div>
+                  )}
                   <FormError>{error}</FormError>
                   <BrandButton type="submit" className="w-full" disabled={busy}>
                     {busy ? "One moment…" : { login: "Sign in", signup: "Create account", code: "Send code", forgot: "Send code", "new-password": "Save password" }[mode]}
@@ -287,25 +284,27 @@ export default function Login() {
                 </form>
               )}
 
-              {isEntry && (
-                <div className="mt-6 flex flex-wrap gap-x-6 gap-y-1 font-bold text-brand">
-                  <button type="button" className="py-2" onClick={() => go(mode === "login" ? "signup" : "login")}>
-                    {mode === "login" ? "Create an account" : "I already have an account"}
-                  </button>
-                  {mode === "login" && (
-                    <>
-                      <button type="button" className="py-2" onClick={() => go("code")}>Email me a code instead</button>
-                      <button type="button" className="py-2" onClick={() => go("forgot")}>Forgot password</button>
-                    </>
-                  )}
+              {mode === "login" && isRegistering && (
+                <div className="mt-8 border-t border-line pt-7">
+                  <p className="mb-3 text-center">New here?</p>
+                  <button type="button" onClick={() => go("signup")} className="btn btn-line w-full">Create an account</button>
                 </div>
               )}
-              {(isEntry || mode === "code" || mode === "forgot") && !isRegistering && (
-                <Link href="/find-signup" className="mt-2 inline-block py-2 font-bold text-brand">Not sure which email you used?</Link>
+              {isEntry && !(mode === "login" && isRegistering) && (
+                <p className="mt-6 text-center">
+                  {mode === "login" ? "New here?" : "Already have an account?"}{" "}
+                  <button type="button" className="py-2 font-bold text-brand" onClick={() => go(mode === "login" ? "signup" : "login")}>
+                    {mode === "login" ? "Create an account" : "Sign in"}
+                  </button>
+                </p>
               )}
-              {isEntry && guest}
+              {/* The less usual ways in are kept off the sign-in screen. */}
               {(mode === "forgot" || mode === "code") && !session?.user && (
-                <button type="button" className="mt-6 py-2 font-bold text-brand" onClick={() => go("login")}>Back to sign in</button>
+                <div className="mt-6 flex flex-col items-start gap-1 font-bold text-brand">
+                  <Link href="/find-signup" className="py-2">I forgot which email I used</Link>
+                  {mode === "forgot" && <button type="button" className="py-2" onClick={() => go("code")}>Sign in with a code instead</button>}
+                  <button type="button" className="py-2" onClick={() => go("login")}>Back to sign in</button>
+                </div>
               )}
             </>
           )}

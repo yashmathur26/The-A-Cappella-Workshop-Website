@@ -1,4 +1,4 @@
-/** The look every email shares: logo, plain text, one button, small footer. Tables and inline styles, because Outlook needs them. */
+/** The look of code and sign-in emails: logo, plain text, one button, small footer. Tables and inline styles, because Outlook needs them. */
 const SITE = "https://www.theacappellaworkshop.com";
 const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
 const FONT = "font-family:Arial,Helvetica,sans-serif";
@@ -10,16 +10,6 @@ export const smallText = (html: string) => `<p style="margin:0 0 12px;font-size:
 
 export const button = (label: string, url: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px"><tr><td bgcolor="#143470" style="border-radius:4px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;${FONT};font-size:16px;line-height:20px;font-weight:bold;color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`;
-
-/** A plain list with a line between rows, like a receipt. `right` is for amounts. */
-export const rows = (list: { title: string; detail?: string; right?: string }[]) => {
-  const cell = `border-bottom:1px solid #dadce0;${FONT};font-size:16px;line-height:22px;color:#202124`;
-  const row = (r: (typeof list)[number]) => {
-    const detail = r.detail ? `<br><span style="font-size:14px;color:#5f6368">${escapeHtml(r.detail)}</span>` : "";
-    return `<tr><td style="padding:12px 0;${cell}">${escapeHtml(r.title)}${detail}</td><td align="right" valign="top" style="padding:12px 0 12px 16px;${cell};white-space:nowrap">${escapeHtml(r.right ?? "")}</td></tr>`;
-  };
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border-top:1px solid #dadce0">${list.map(row).join("")}</table>`;
-};
 
 /** `preview` is the grey line an inbox shows after the subject. `why` says why they got it. */
 export const emailPage = (body: string, { preview, why }: { preview: string; why: string }) => `<!DOCTYPE html>
@@ -40,3 +30,15 @@ The A Cappella Workshop, Lexington, MA
 </table>
 </td></tr></table>
 </body></html>`;
+
+/** Reads like one person wrote it: no logo, table or button. `foot` is one small grey line at the end. */
+export const letterPage = (body: string, foot: string) => `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:16px;background:#ffffff;${FONT};font-size:15px;line-height:23px;color:#202124">
+<div style="max-width:600px">
+${body}
+<p style="margin:28px 0 0;font-size:12px;line-height:18px;color:#5f6368">${foot}</p>
+</div>
+</body></html>`;
+export const list = (items: string[]) => `<ul style="margin:0 0 20px;padding:0 0 0 22px">${items.map((i) => `<li style="margin:0 0 6px">${i}</li>`).join("")}</ul>`;
+export const link = (label: string, url: string) => `<a href="${escapeHtml(url)}" style="color:#1a56c4">${label}</a>`;

@@ -6,7 +6,7 @@ import { forSummer, groupStudents, listUsers, loadEveryone, loadFormAnswers, typ
 import { groupFamilies, type Families } from "./families";
 import { classifyPayment, namesLikelySame, normalizeChildName } from "./balance";
 import { emailsLeftToday, sendRawEmail } from "./brevo";
-import { button, emailPage, escapeHtml, rows, smallText, text } from "./email-layout";
+import { button, emailPage, escapeHtml, letterPage, link, list, smallText, text } from "./email-layout";
 import { formNames } from "./google-forms";
 import { seasonOf } from "./parent-sync";
 import { recordProblem } from "./site-problems";
@@ -21,6 +21,10 @@ export type Reminder = {
   forms: { camper: string; forms: string[] }[];
   balances: { camper: string; week: string; cents: number }[];
   campStarts: number;
+  /** False while a week has a name and no dates yet, so the email doesn't promise a day. */
+  dated: boolean;
+  /** The parent's first name, or empty when we don't have one we're sure of. */
+  parent: string;
   lastSentAt: string | null;
 };
 
@@ -29,15 +33,21 @@ const startOf = (weekId: string) => {
   return start ? Date.parse(`${start}T09:00:00-04:00`) : null;
 };
 
+/** Saturday or Sunday in Massachusetts, right before a camp that starts that week. */
+const isWeekendBefore = (now: number, campStarts: number) =>
+  campStarts - now < 7 * DAY && ["Sat", "Sun"].includes(new Date(now).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
+
 /**
- * First reminder 2 days after signing up, then weekly; every 3 days in the
- * last 2 weeks before camp. Nothing once the week has started.
+ * First reminder 2 days after signing up, then monthly; weekly in the last 2
+ * weeks before camp, and daily on the weekend before it. Nothing once the week
+ * has started.
  */
 export function reminderDue(now: number, signedUpAt: number, campStarts: number, lastSentAt: number | null): boolean {
   if (now >= campStarts || now - signedUpAt < 2 * DAY) return false;
   if (lastSentAt === null) return true;
-  // An hour's slack, as the nightly run doesn't happen at the exact same minute.
-  return now - lastSentAt >= (campStarts - now <= 14 * DAY ? 3 : 7) * DAY - 60 * 60_000;
+  const days = isWeekendBefore(now, campStarts) ? 1 : campStarts - now <= 14 * DAY ? 7 : 30;
+  // Some slack, as the nightly run doesn't happen at the exact same minute.
+  return now - lastSentAt >= days * DAY - 2 * 60 * 60_000;
 }
 
 /**
@@ -45,7 +55,7 @@ export function reminderDue(now: number, signedUpAt: number, campStarts: number,
  * their children. Whoever's camp starts soonest comes first, then whoever has
  * waited longest, because there may not be room for all of them tonight.
  */
-export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Map<string, string | null>, now: number): Reminder[] {
+export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Map<string, string | null>, now: number, accountNames = new Map<string, string>()): Reminder[] {
   const { results, sheet } = everyone;
 
   // Two parents can each have a record of the same child. If either is paid up
@@ -85,7 +95,19 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
     return formNames(season).filter((f) => !rows.some((r) => (f === "health" ? healthOf(r) : Boolean(r.questionnaire))));
   };
 
-  const list: (Reminder & { signedUpAt: number })[] = [];
+  // The name typed next to this email. A form can carry two emails and one name,
+  // so the name only goes with the one in the parent's box.
+  const parentName = (email: string, children: string[]) => {
+    const names = [
+      ...sheet.rows.filter((row) => row.parentEmail === email).map((row) => row.parentName),
+      accountNames.get(email) ?? "",
+      ...everyone.people.filter((p) => p.card && p.emails[0] === email && (p.alsoEmails ?? []).every((e) => e === email)).flatMap((p) => p.parents),
+    ];
+    // Some people type the child's name in the parent's box.
+    return names.filter((n) => !children.includes(normalizeChildName(n))).map(firstNameOf).find(Boolean) ?? "";
+  };
+
+  const due: (Reminder & { signedUpAt: number })[] = [];
   for (const r of results) {
     const upcoming = r.history.filter((h) => (startOf(h.weekId) ?? 0) > now);
     if (!upcoming.length) continue;
@@ -110,9 +132,10 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
     const signedUpAt = Math.min(...upcoming.map((h) => (h.signedUpAt ? Date.parse(h.signedUpAt) : 0)));
     const lastSentAt = sent.get(r.parentEmail) ?? null;
     if (!reminderDue(now, signedUpAt, campStarts, lastSentAt ? Date.parse(lastSentAt) : null)) continue;
-    list.push({ email: r.parentEmail, forms, balances, campStarts, lastSentAt, signedUpAt });
+    const first = upcoming.find((h) => startOf(h.weekId) === campStarts)!;
+    due.push({ email: r.parentEmail, parent: parentName(r.parentEmail.toLowerCase(), children), forms, balances, campStarts, dated: !findWeek(first.weekId)?.name, lastSentAt, signedUpAt });
   }
-  return list
+  return due
     .sort((a, b) => a.campStarts - b.campStarts || (a.lastSentAt ?? "").localeCompare(b.lastSentAt ?? "") || a.signedUpAt - b.signedUpAt)
     .map(({ signedUpAt, ...reminder }) => reminder);
 }
@@ -128,20 +151,52 @@ const signInLink = (siteUrl: string, email: string) => `${siteUrl}/login?mode=co
 const howToSignIn = (email: string) => smallText(`Sign in with ${escapeHtml(email)}. We'll email you a code, so you don't need a password.`);
 const WHY = "You're getting this because you signed up for camp.";
 
+const possessive = (name: string) => `${name}'s`;
+
+/**
+ * What to call a parent: "Jennifer" for "JENNIFER A. SAMPLE", "John and Mary"
+ * for "John & Mary Smith". Empty when it isn't clearly a first name.
+ */
+export function firstNameOf(full: string): string {
+  let name = full.trim().replace(/\s+/g, " ");
+  if (name.includes(",")) name = name.split(",")[1].trim(); // "Smith, John"
+  const first = (part: string) => {
+    const untitled = part.trim().replace(/^((mr|mrs|ms|miss|dr|prof)\b\.?\s*)+/i, "");
+    const word = untitled.split(" ")[0];
+    if (untitled !== part.trim() && word === untitled) return ""; // "Dr. Lee" has no first name
+    if (word.length < 2 || !/^[^\s\d@._()"!?:;*#+=<>\\|]+$/.test(word)) return "";
+    return word === word.toLowerCase() || word === word.toUpperCase() ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word;
+  };
+  const both = name.split(/\s+(?:and|&)\s+|\s*[&/]\s*/i).map(first);
+  return both.length <= 2 && both.every(Boolean) ? both.join(" and ") : "";
+}
+
+/** A short note from the workshop, saying only what this family still has to do. */
 export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; html: string } {
-  const campers = joined(Array.from(new Set([...r.forms, ...r.balances].map((x) => x.camper))));
-  const need = r.forms.length && r.balances.length ? "forms and balance" : r.forms.length ? "forms" : "balance";
-  const starts = `Camp starts ${monthDay(r.campStarts)}.`;
-  const body = text("Hi,")
-    + text(`${starts} Before then, we still need:`)
-    + rows([
-      ...r.forms.flatMap((f) => f.forms.map((title) => ({ title, detail: f.camper }))),
-      ...r.balances.map((b) => ({ title: "Balance due", detail: `${b.camper}, ${b.week}`, right: dollars(b.cents) })),
-    ])
-    + button(need === "forms" ? "Fill in forms" : need === "balance" ? "Pay balance" : "Go to my account", signInLink(siteUrl, r.email))
-    + howToSignIn(r.email)
-    + (r.balances.length ? smallText("Already paid by Zelle or check? You can ignore the balance while we update our records.") : "");
-  return { subject: `Camp ${need} for ${campers}`, html: emailPage(body, { preview: starts, why: WHY }) };
+  const camperNames = Array.from(new Set([...r.forms, ...r.balances].map((x) => x.camper)));
+  // First names read better, unless two of them would be the same.
+  const firsts = camperNames.map((n) => n.trim().split(/\s+/)[0]);
+  const short = (name: string) => (new Set(firsts).size === firsts.length ? name.trim().split(/\s+/)[0] : name.trim());
+  const campers = joined(camperNames.map(short));
+  const whose = possessive(campers);
+
+  const formItems = r.forms.flatMap((f) => f.forms.map((title) => `${possessive(short(f.camper))} ${title.toLowerCase()}`));
+  const balanceItems = r.balances.map((b) => `${possessive(short(b.camper))} remaining balance of ${dollars(b.cents)} for ${b.week}`);
+  const items = [...formItems, ...balanceItems].map(escapeHtml);
+
+  const camp = r.dated ? `camp on ${monthDay(r.campStarts)}` : "camp";
+  const it = items.length === 1 ? "it" : "them";
+  const todo = !balanceItems.length ? `fill ${it} in` : !formItems.length ? `pay ${it}` : "take care of everything";
+  const body = text(r.parent ? `Hi ${escapeHtml(r.parent)},` : "Hi,")
+    + text(`We're looking forward to seeing ${escapeHtml(campers)} at ${camp}!`
+      + (items.length === 1 ? ` We're just missing one thing before then: ${items[0]}.` : " We're just missing a few things before then:"))
+    + (items.length > 1 ? list(items) : "")
+    + text(`You can ${todo} ${link("on your account page", signInLink(siteUrl, r.email))}. Sign in with ${escapeHtml(r.email)} and we'll email you a code, so you don't need a password.`)
+    + (balanceItems.length ? text("If you've already paid by Zelle or check, you can ignore the balance while we update our records.") : "")
+    + text("If you have any questions, just reply to this email.")
+    + text("Best,<br>The A Cappella Workshop");
+  const subject = !balanceItems.length ? `${whose} camp form${formItems.length === 1 ? "" : "s"}` : !formItems.length ? `${whose} camp balance` : `A few things left for ${whose} camp`;
+  return { subject, html: letterPage(body, `Don't want these reminders? Sign in and turn them off under Account settings.`) };
 }
 
 export const foundEmail = (email: string, siteUrl: string) => ({
@@ -173,7 +228,7 @@ async function plan(stripe: Stripe, fresh: boolean) {
   // Without the sheet, families who paid by Zelle or check would be chased.
   if (!data.sheet.loaded) throw new Error("the tracker sheet couldn't be opened");
   const optedOut = new Set(users.filter((u) => u.app_metadata?.reminders_off === true).map((u) => u.email?.toLowerCase()));
-  return planReminders(data, answers, sent, Date.now()).filter((r) => !optedOut.has(r.email.toLowerCase()));
+  return planReminders(data, answers, sent, Date.now(), new Map(users.map((u) => [u.email?.toLowerCase() ?? "", String(u.user_metadata?.full_name ?? u.user_metadata?.name ?? "")]))).filter((r) => !optedOut.has(r.email.toLowerCase()));
 }
 
 export const siteAddress = () => process.env.APP_BASE_URL?.trim().replace(/\/+$/, "") ?? "";
@@ -199,7 +254,7 @@ export async function sendReminders(stripe: Stripe): Promise<void> {
       if (!claimed.length) continue;
 
       const { subject, html } = reminderEmail(r, siteUrl);
-      if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true }))) {
+      if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true, replyTo: "theacappellaworkshop@gmail.com" }))) {
         await log().update({ last_sent_at: before }).eq("email", r.email);
         break; // probably the limit; try again tomorrow
       }
