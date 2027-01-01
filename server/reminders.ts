@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { FORM_TITLES, healthOf } from "@shared/parent-forms";
+import { FORM_TITLES, healthOf, isOptional } from "@shared/parent-forms";
 import { findWeek } from "@shared/site-settings";
 import type { AdminReminders } from "@shared/admin";
 import { forSummer, groupStudents, listUsers, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
@@ -98,7 +98,7 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
   const formsLeft = (email: string, name: string, season: number) => {
     const n = normalizeChildName(name);
     const rows = (parentsOf.get(`${season}|${email}|${n}`) ?? [email]).flatMap((e) => answers.get(`${e}|${n}`)?.forms ?? []).filter((f) => f.season === season);
-    return formNames(season).filter((f) => !rows.some((r) => (f === "health" ? healthOf(r) : Boolean(r.questionnaire))));
+    return formNames(season).filter((f) => !isOptional(f) && !rows.some((r) => (f === "health" ? healthOf(r) : Boolean(r.questionnaire))));
   };
 
   // The name typed next to this email. A form can carry two emails and one name,

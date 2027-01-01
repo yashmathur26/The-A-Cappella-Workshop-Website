@@ -162,7 +162,7 @@ export async function sendRawEmail(
   console.warn(
     "No email transport succeeded; set BREVO_API_KEY (preferred) or GMAIL_USER + GMAIL_APP_PASSWORD.",
   );
-  void recordProblem({ kind: "email", message: "The website couldn't send an email.", detail: `Subject: ${subject}`, email: to });
+  void recordProblem({ kind: "email", message: "The website couldn't send an email.", detail: `Subject: ${subject.replace(/\d{6}/, "(code)")}`, email: to });
   return false;
 }
 
@@ -182,6 +182,17 @@ export async function sendBalanceVerificationCode(
     `Your A Cappella Workshop code: ${code}`,
     html,
   );
+}
+
+/** For signing in or choosing a new password. Only a code, never a link. */
+export async function sendSignInCode(email: string, code: string): Promise<boolean> {
+  const html = emailPage(
+    text("Here's your code for The A Cappella Workshop:")
+      + codeBlock(code)
+      + smallText("Copy it and paste it on the website. If you didn't ask for it, you can ignore this email."),
+    { preview: `Your code is ${code}`, why: "You're getting this because someone entered this email on our website." },
+  );
+  return sendRawEmail(email, `Your A Cappella Workshop code: ${code}`, html);
 }
 
 // Password reset email

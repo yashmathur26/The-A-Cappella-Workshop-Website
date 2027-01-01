@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import type { AdminLinks, AdminPerson, AdminStudent, AdminStudents, AdminWeek } from "@shared/admin";
-import { formsLeft, healthOf } from "@shared/parent-forms";
+import { formsLeft, healthOf, isOptional } from "@shared/parent-forms";
 import { isShown, LOCATIONS } from "@shared/site-settings";
 import { getCampLocationName, getCampWeekLabel } from "@shared/camp-week-labels";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -166,7 +166,7 @@ export async function loadStudents(stripe: Stripe, db: SupabaseClient, fresh: bo
     const match = s.emails.map((e) => answers.get(`${e}|${normalizeChildName(s.name)}`)).find(Boolean);
     if (!match) return { ...s, account: null };
     const season = year ?? Math.max(0, ...s.weeks.map((w) => w.season ?? 0));
-    const names = formNames(season);
+    const names = formNames(season).filter((n) => !isOptional(n));
     const row = match.forms.find((f) => f.season === season);
     const health = healthOf(row);
     const questionnaireDone = Boolean(row?.questionnaire);

@@ -35,11 +35,15 @@ export const FORM_TITLES: Record<FormName, string> = {
   questionnaire: "Student questionnaire",
 };
 
-/** The forms this camper still has to do. */
+/** Nice to have: it's listed for families, but never counted as missing or chased in reminder emails. */
+export const isOptional = (form: FormName) => form === "questionnaire";
+export const isFormDone = (c: Pick<DashboardCamper, "health" | "questionnaireDone">, form: FormName) => (form === "health" ? Boolean(c.health) : c.questionnaireDone);
+
+/** The forms this camper still has to do. Optional ones aren't among them. */
 export const formsLeft = (c: Pick<DashboardCamper, "formsSeason" | "health" | "questionnaireDone">, names: FormName[]): FormName[] =>
   c.formsSeason === null
     ? []
-    : names.filter((n) => (n === "health" ? !c.health : !c.questionnaireDone));
+    : names.filter((n) => !isOptional(n) && !isFormDone(c, n));
 
 export type DashboardEnrollment = {
   id: string;

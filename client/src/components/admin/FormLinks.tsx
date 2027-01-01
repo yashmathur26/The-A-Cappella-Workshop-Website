@@ -13,7 +13,7 @@ const FORMS: { key: keyof SummerLinks; title: string; note: string; optional?: b
   { key: "newton-wellesley", title: "Newton registration", note: "Step 2 of signing up" },
   { key: "wayland", title: "Wayland registration", note: "Step 2 of signing up" },
   { key: "health", title: "Health and emergency form", note: "Parents fill this in after paying" },
-  { key: "questionnaire", title: "Student questionnaire", note: "Students fill this in after paying", optional: true },
+  { key: "questionnaire", title: "Student questionnaire", note: "Students can fill this in after paying. Families see it as optional, and reminder emails leave it out", optional: true },
   { key: "tracker", title: "Tracker sheet", note: "Every sign-up, a tab for each week, and your expenses" },
 ];
 const plain = (url: string) => url.replace(/\?embedded=true$/, "").replace(/\/export\?format=csv&gid=(\d+)$/, "/edit#gid=$1");

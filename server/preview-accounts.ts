@@ -80,7 +80,7 @@ const SAMPLE_STUDENTS: AdminStudent[] = [
       { weekId: "sample-2027", label: "July 26–30, 2027", location: "Lexington", season: 2027, paidCents: 15000, dueCents: 35000, status: "deposit", signedUpAt: "2027-02-01T15:00:00Z" },
     ],
     account: {
-      parentName: "Sam Sample", questionnaireDone: false, formsDone: 1, formsAsked: 2,
+      parentName: "Sam Sample", questionnaireDone: false, formsDone: 1, formsAsked: 1,
       health: {
         submittedAt: "2026-06-01T15:00:00Z",
         answers: [

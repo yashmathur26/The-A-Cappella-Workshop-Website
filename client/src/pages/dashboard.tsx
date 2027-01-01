@@ -11,7 +11,7 @@ import { CartManager } from "@/lib/cart";
 import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
-import { FORM_TITLES, formsLeft, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
+import { FORM_TITLES, formsLeft, isFormDone, isOptional, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
 
 const KEY = ["/api/parent/dashboard"];
 
@@ -140,7 +140,7 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
   }, []);
   const rows = useRef<Partial<Record<FormName, HTMLButtonElement | null>>>({});
   const left = formsLeft(camper, names);
-  const done = names.length - left.length;
+  const done = names.filter((n) => isFormDone(camper, n)).length;
 
   // Finishing one form opens the next unfinished one.
   const onSaved = (form: FormName, patch: Partial<DashboardCamper>) => {
@@ -162,7 +162,7 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
       <p aria-live="polite" className="sr-only">{done} of {names.length} completed</p>
       <ul>
         {names.map((form) => {
-          const complete = !left.includes(form);
+          const complete = isFormDone(camper, form);
           const isOpen = open === form;
           const panel = `form-${form}-${camper.id}`;
           return (
@@ -179,7 +179,7 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
                     <span className="block text-xl font-bold transition-colors group-hover:text-brand">{FORM_TITLES[form]}</span>
                     <span className="block text-base text-ink/75">{form === "health" ? "For a parent or guardian" : `For ${camper.name.split(" ")[0]} to fill out`}</span>
                   </span>
-                  <span className={`block font-bold ${complete ? "text-brand-third" : "text-brand"}`}>{complete ? "Completed" : "Fill out"}</span>
+                  <span className={`block font-bold ${complete ? "text-brand-third" : isOptional(form) ? "text-ink/75" : "text-brand"}`}>{complete ? "Completed" : isOptional(form) ? "Optional" : "Fill out"}</span>
                 </span>
                 <ChevronDown size={24} aria-hidden className={`shrink-0 text-brand transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} />
               </button>

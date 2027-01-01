@@ -249,7 +249,7 @@ function StudentDetails({ s }: { s: AdminStudent }) {
       {s.account ? (
         <Facts rows={[
           [FORM_TITLES.health, s.account.health ? "Done" : "Not done yet"],
-          [FORM_TITLES.questionnaire, s.account.questionnaireDone ? "Done. The answers are in Google Forms." : "Not done yet"],
+          [FORM_TITLES.questionnaire, s.account.questionnaireDone ? "Done. The answers are in Google Forms." : "Not done yet (optional)"],
           ...healthFacts(s.account.health),
         ]} />
       ) : (

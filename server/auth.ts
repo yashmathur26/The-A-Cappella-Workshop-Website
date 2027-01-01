@@ -6,6 +6,7 @@ import { z } from "zod";
 import { safeNextPath } from "@shared/safe-redirect";
 import type { AuthSession } from "@shared/parent-forms";
 import { finishGoogle, GOOGLE_CALLBACK_PATH, hasOwnGoogleSignIn, startGoogle } from "./google-sign-in";
+import { sendSignInCode } from "./brevo";
 import { limitEmailsPerVisitor, limitPerVisitor } from "./rate-limit";
 import { recordProblem } from "./site-problems";
 import { accountsStatus, appendCookie, authFor, dbAsParent, dbAsServer, hasSupabaseKeys } from "./supabase";
@@ -85,6 +86,22 @@ async function guard(req: Request, res: Response, next: NextFunction, unfinished
 export async function isAdmin(parent: Parent): Promise<boolean> {
   const { data } = await dbAsParent(parent.accessToken).from("profiles").select("is_admin").eq("id", parent.id).maybeSingle();
   return data?.is_admin === true;
+}
+
+/**
+ * Supabase makes the code and we send it ourselves. Its own emails can hold a
+ * link instead, depending on the templates in its dashboard. Signing in makes
+ * the account on first use; a reset for an unknown address sends nothing.
+ */
+async function emailCode(email: string, type: "magiclink" | "recovery" | "signup", signup?: { password: string; name?: string }): Promise<void> {
+  const { data, error } = await dbAsServer().auth.admin.generateLink(
+    type === "signup" ? { type, email, password: signup!.password, options: { data: signup!.name ? { full_name: signup!.name } : {} } } : { type, email },
+  );
+  // Already has an account: a code for that one.
+  if (type === "signup" && ["email_exists", "user_already_exists"].includes(error?.code ?? "")) return emailCode(email, "recovery");
+  if (type === "recovery" && error?.code === "user_not_found") return;
+  if (error) throw error;
+  if (!(await sendSignInCode(email, data.properties.email_otp))) throw new Error("the code email wasn't sent");
 }
 
 /** Reject state-changing requests sent from other websites. */
@@ -195,21 +212,13 @@ export function registerAuthRoutes(app: Express) {
   api.post("/signup", limitEmailsPerVisitor, limitPerEmail(8), route(async (req, res) => {
     const body = parse(z.object({ email, password, name: z.string().trim().max(120).optional() }), req, res);
     if (!body) return;
-    const auth = authFor(req, res);
-    const { data, error } = await auth.signUp({
-      email: body.email,
-      password: body.password,
-      options: { data: body.name ? { full_name: body.name } : {} },
-    });
-    if (error?.code === "weak_password") return res.status(400).json({ message: error.message });
-
-    let failure = error;
-    if (!error && data.user && !data.user.identities?.length) {
-      failure = (await auth.resetPasswordForEmail(body.email)).error;
+    try {
+      await emailCode(body.email, "signup", body);
+    } catch (err: any) {
+      if (err?.code === "weak_password") return res.status(400).json({ message: err.message });
+      throw err;
     }
-    const throttled = failure?.status === 429;
-    if (failure && !throttled) throw failure;
-    res.json({ ok: true, throttled });
+    res.json({ ok: true, throttled: false });
   }));
 
   api.post("/login", limitPerVisitor(40), limitPerEmail(15), route(async (req, res) => {
@@ -219,7 +228,7 @@ export function registerAuthRoutes(app: Express) {
     const { error } = await auth.signInWithPassword(body);
     if (!error) return res.json({ ok: true });
     if (error.code === "email_not_confirmed") {
-      await auth.resend({ type: "signup", email: body.email });
+      await emailCode(body.email, "signup", body);
       return res.status(403).json({ code: "EMAIL_NOT_CONFIRMED", message: "Confirm your email to finish signing up." });
     }
     if (error.status === 429) return res.status(429).json({ message: "Too many attempts. Please wait a few minutes." });
@@ -232,9 +241,8 @@ export function registerAuthRoutes(app: Express) {
   api.post("/code", limitEmailsPerVisitor, limitPerEmail(8), route(async (req, res) => {
     const body = parse(z.object({ email }), req, res);
     if (!body) return;
-    const { error } = await authFor(req, res).signInWithOtp({ email: body.email, options: { shouldCreateUser: true } });
-    if (error && error.status !== 429) throw error;
-    res.json({ ok: true, throttled: Boolean(error) });
+    await emailCode(body.email, "magiclink");
+    res.json({ ok: true, throttled: false });
   }));
 
   api.post("/verify", limitPerVisitor(40), limitPerEmail(10), route(async (req, res) => {
@@ -294,10 +302,8 @@ export function registerAuthRoutes(app: Express) {
   api.post("/forgot", limitEmailsPerVisitor, limitPerEmail(5), route(async (req, res) => {
     const body = parse(z.object({ email }), req, res);
     if (!body) return;
-    // Used only if the email template sends a link instead of a code.
-    appendCookie(res, NEXT_COOKIE, "/login?mode=new-password", 3600);
-    const { error } = await authFor(req, res).resetPasswordForEmail(body.email, { redirectTo: `${baseUrl(req)}/auth/callback` });
-    if (error) console.warn("[auth] reset email not sent:", error.code ?? error.status);
+    // Not waited for: how long it takes would show whether there's an account.
+    void emailCode(body.email, "recovery").catch((err) => console.warn("[auth] reset email not sent:", err?.code ?? err?.message));
     res.json({ message: RESET_SENT });
   }));
 
