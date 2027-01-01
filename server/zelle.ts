@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AdminStudent, AdminWeek, AdminZelle, ZelleOrder, ZellePart, ZellePayment, ZelleTo } from "@shared/admin";
 import { findWeek, settings } from "@shared/site-settings";
 import { forgetEveryone, groupStudents, loadEveryone } from "./admin-data";
+import { sameOrigin } from "./auth";
 import { getWeekFullPriceCents, normalizeChildName } from "./balance";
 import { sendRawEmail } from "./brevo";
 import { CAMP_EMAIL, escapeHtml, letterPage, link, SITE, text } from "./email-layout";
@@ -148,7 +149,7 @@ function codeFor(order: Order, all: Order[]): string {
   for (let n = 1; ; n++) { const code = n === 1 ? name : `${n} ${name}`; if (!same.some((o) => o.code === code)) return code; }
 }
 export async function ordersNow() {
-  const all = (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
+  const all = (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid", /** Taken off their account page. If the money comes anyway, it still counts. */ hidden: row.message === "hidden" }));
   for (const { order } of all) if (isName(order.code)) order.shared = all.some((o) => isName(o.order.code) && nameIn(o.order.code) === nameIn(order.code) && !sameFamily(o.order, order));
   return all;
 }
@@ -187,15 +188,22 @@ const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
 export async function zelleOrders(email: string, id?: string): Promise<ZelleOrder[]> {
   const to = await zelleTo();
   if (!to) return [];
-  return (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid))
+  return (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid && !o.hidden))
     .sort((a, b) => b.order.at.localeCompare(a.order.at)).map((o) => forParent(o.order, o.paid, to));
+}
+
+/** The X on their account page, and its Undo. Nothing changes once it's paid. */
+export async function hideZelleOrder(email: string, id: string, hide: boolean): Promise<boolean> {
+  const found = (await ordersNow()).find((o) => o.order.id === id && o.order.emails[0] === email);
+  if (!found || found.paid) return false;
+  return found.hidden === hide || Boolean(await move(found.row, hide ? "hidden" : "new"));
 }
 
 /** How long a spot in a week with a limit is kept for a family who chose Zelle. */
 const HOLD_MS = 3 * 24 * 60 * 60_000;
 /** Spots being kept. Just after paying too, until the sheet has been read again. */
 export async function zelleHolds(): Promise<{ weekId: string; email: string; childName: string }[]> {
-  return (await ordersNow()).filter((o) => !o.order.balance && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
+  return (await ordersNow()).filter((o) => !o.order.balance && !o.hidden && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
     .flatMap((o) => o.order.weeks.map((w) => ({ weekId: w.weekId, email: o.order.emails[0], childName: o.order.childName })));
 }
 /** Promo codes used on paid Zelle sign-ups, for codes with a limit. */
@@ -364,7 +372,7 @@ export async function listZelle(year: number, students: Student[], parentsOf: (s
   }).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
   return {
     payments, heardAt, to, prices: Object.fromEntries(students.flatMap((s) => s.weeks.map((w) => [w.weekId, getWeekFullPriceCents(w.weekId)]))),
-    waiting: open.filter((o) => o.order.weeks.some((w) => findWeek(w.weekId)?.start.startsWith(String(year)))).sort((a, b) => b.order.at.localeCompare(a.order.at))
+    waiting: open.filter((o) => !o.hidden).filter((o) => o.order.weeks.some((w) => findWeek(w.weekId)?.start.startsWith(String(year)))).sort((a, b) => b.order.at.localeCompare(a.order.at))
       .map(({ order: o }) => ({ id: o.id, code: o.code, name: o.childName, email: o.emails[0], cents: o.cents, weeks: o.weeks.map((w) => w.label).join(" and "), at: o.at })),
     script: process.env.NODE_ENV === "production" && hasSupabaseKeys() ? zelleScript(scriptKey()) : null,
   };
@@ -589,6 +597,18 @@ export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: 
     } catch (err) {
       console.error("[zelle] not loaded:", err instanceof Error ? err.message : err);
       res.status(500).json({ message: "That couldn't be loaded. Please try again." });
+    }
+  });
+
+  app.post("/api/parent/zelle/:id/hide", limitPerVisitor(60), express.json({ limit: "1kb" }), sameOrigin, async (req, res) => {
+    try {
+      const email = await whoIs(req, res);
+      if (!email) return res.status(401).json({ message: "Please sign in." });
+      if (!(await hideZelleOrder(email.toLowerCase(), req.params.id, req.body?.hide !== false))) return res.status(409).json({ message: "That payment just changed. Reload the page." });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("[zelle] not hidden:", err instanceof Error ? err.message : err);
+      res.status(500).json({ message: "That didn't work. Please try again." });
     }
   });
 
