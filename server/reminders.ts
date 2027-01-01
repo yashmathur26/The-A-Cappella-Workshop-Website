@@ -61,7 +61,7 @@ export function reminderDue(now: number, signedUpAt: number, campStarts: number,
  * their children. Whoever's camp starts soonest comes first, then whoever has
  * waited longest, because there may not be room for all of them tonight.
  */
-export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Map<string, string | null>, now: number, accountNames = new Map<string, string>()): Reminder[] {
+export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Map<string, string | null>, now: number, accountNames = new Map<string, string>(), /** Whether or not it's time for one. */ anytime = false): Reminder[] {
   const { results, sheet } = everyone;
 
   // Two parents can each have a record of the same child. If either is paid up
@@ -137,7 +137,7 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
     const campStarts = Math.min(...upcoming.map((h) => startOf(h.weekId)!));
     const signedUpAt = Math.min(...upcoming.map((h) => (h.signedUpAt ? Date.parse(h.signedUpAt) : 0)));
     const lastSentAt = sent.get(r.parentEmail) ?? null;
-    if (!reminderDue(now, signedUpAt, campStarts, lastSentAt ? Date.parse(lastSentAt) : null)) continue;
+    if (!anytime && !reminderDue(now, signedUpAt, campStarts, lastSentAt ? Date.parse(lastSentAt) : null)) continue;
     const first = upcoming.find((h) => startOf(h.weekId) === campStarts)!;
     due.push({ email: r.parentEmail, parent: parentName(r.parentEmail.toLowerCase(), children), forms, balances, campStarts, dated: !findWeek(first.weekId)?.name, lastSentAt, signedUpAt });
   }
@@ -226,17 +226,65 @@ export async function lastReminders(): Promise<Map<string, string | null>> {
   for (let from = 0; ; from += 500) {
     const { data, error } = await log().select("email, last_sent_at").order("email").range(from, from + 499);
     if (error) throw new Error(error.message);
-    for (const row of data) sent.set(row.email, row.last_sent_at);
+    for (const row of data) if (!row.email.includes("|")) sent.set(row.email, row.last_sent_at);
     if (data.length < 500) return sent;
   }
 }
 
-async function plan(stripe: Stripe, fresh: boolean) {
+// Each email sent also gets a row of its own in the same table, named
+// "<parent>|<time>|<child>|<child>", so the admin page can count them.
+type SentReminder = { email: string; at: number; children: string[] };
+const historyKey = (r: Reminder, at: number) =>
+  `${r.email}|${at}|${Array.from(new Set([...r.forms, ...r.balances].map((x) => normalizeChildName(x.camper)))).join("|")}`.toLowerCase();
+
+export async function reminderHistory(): Promise<SentReminder[]> {
+  const found: SentReminder[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await log().select("email").like("email", "%|%").order("email").range(from, from + 499);
+    if (error) throw new Error(error.message);
+    for (const row of data) {
+      const [email, at, ...children] = row.email.split("|");
+      found.push({ email, at: Number(at), children });
+    }
+    if (data.length < 500) return found;
+  }
+}
+
+/** Reminders about one child, for the summer they're signed up for (September to August). */
+export const remindersAbout = (history: SentReminder[], student: { name: string; emails: string[] }, year: number | null) =>
+  history.filter((h) => student.emails.includes(h.email) && h.children.includes(normalizeChildName(student.name).toLowerCase())
+    && (!year || (h.at >= Date.UTC(year - 1, 8, 1) && h.at < Date.UTC(year, 8, 1)))).sort((a, b) => a.at - b.at);
+
+async function plan(stripe: Stripe, fresh: boolean, anytime = false) {
   const [{ data }, answers, sent, users] = await Promise.all([loadEveryone(stripe, fresh), loadFormAnswers(dbAsServer()), lastReminders(), listUsers()]);
   // Without the sheet, families who paid by Zelle or check would be chased.
   if (!data.sheet.loaded) throw new Error("the tracker sheet couldn't be opened");
   const optedOut = new Set(users.filter((u) => u.app_metadata?.reminders_off === true).map((u) => u.email?.toLowerCase()));
-  return planReminders(data, answers, sent, Date.now(), new Map(users.map((u) => [u.email?.toLowerCase() ?? "", String(u.user_metadata?.full_name ?? u.user_metadata?.name ?? "")]))).filter((r) => !optedOut.has(r.email.toLowerCase()));
+  const reminders = planReminders(data, answers, sent, Date.now(), new Map(users.map((u) => [u.email?.toLowerCase() ?? "", String(u.user_metadata?.full_name ?? u.user_metadata?.name ?? "")])), anytime);
+  const isOff = (r: Reminder) => optedOut.has(r.email.toLowerCase());
+  return { everyone: data, due: reminders.filter((r) => !isOff(r)), off: reminders.filter(isOff) };
+}
+
+/** `taken`: another copy of the server, or another admin, just sent it. */
+async function sendOne(r: Reminder, siteUrl: string): Promise<"sent" | "taken" | "failed"> {
+  // Claim it: if somebody else got here first, the row no longer holds the
+  // time we read, and nothing is updated.
+  const before = r.lastSentAt;
+  const now = Date.now();
+  const made = await log().upsert({ email: r.email }, { onConflict: "email", ignoreDuplicates: true });
+  const claim = log().update({ last_sent_at: new Date(now).toISOString() }).eq("email", r.email);
+  const { data: claimed, error } = await (before ? claim.eq("last_sent_at", before) : claim.is("last_sent_at", null)).select("email");
+  if (made.error || error) throw new Error((made.error ?? error)!.message);
+  if (!claimed.length) return "taken";
+
+  const { subject, html } = reminderEmail(r, siteUrl);
+  if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true, replyTo: CAMP_EMAIL, copyTo: CAMP_EMAIL }))) {
+    await log().update({ last_sent_at: before }).eq("email", r.email);
+    return "failed";
+  }
+  const counted = await log().insert({ email: historyKey(r, now), last_sent_at: new Date(now).toISOString() });
+  if (counted.error) console.error("[reminders] sent, but not counted:", counted.error.message);
+  return "sent";
 }
 
 export const siteAddress = () => process.env.APP_BASE_URL?.trim().replace(/\/+$/, "") ?? "";
@@ -247,25 +295,14 @@ export async function sendReminders(stripe: Stripe): Promise<void> {
   const siteUrl = siteAddress();
   if (remindersOff() || !siteUrl) return;
   try {
-    const due = await plan(stripe, true);
+    const { due } = await plan(stripe, true);
     if (!due.length) return;
     const room = await roomTonight();
     let sent = 0;
     for (const r of due.slice(0, room)) {
-      // Claim it: if another copy of the server got here first, the row no
-      // longer holds the time we read, and nothing is updated.
-      const before = r.lastSentAt;
-      const made = await log().upsert({ email: r.email }, { onConflict: "email", ignoreDuplicates: true });
-      const claim = log().update({ last_sent_at: new Date().toISOString() }).eq("email", r.email);
-      const { data: claimed, error } = await (before ? claim.eq("last_sent_at", before) : claim.is("last_sent_at", null)).select("email");
-      if (made.error || error) throw new Error((made.error ?? error)!.message);
-      if (!claimed.length) continue;
-
-      const { subject, html } = reminderEmail(r, siteUrl);
-      if (!(await sendRawEmail(r.email, subject, html, { brevoOnly: true, replyTo: CAMP_EMAIL, copyTo: CAMP_EMAIL }))) {
-        await log().update({ last_sent_at: before }).eq("email", r.email);
-        break; // probably the limit; try again tomorrow
-      }
+      const result = await sendOne(r, siteUrl);
+      if (result === "taken") continue;
+      if (result === "failed") break; // probably the limit; try again tomorrow
       sent++;
     }
     console.log(`[reminders] ${sent} sent, ${due.length - sent} waiting`);
@@ -279,7 +316,7 @@ export async function sendReminders(stripe: Stripe): Promise<void> {
 /** For the admin page. */
 export async function reminderStatus(stripe: Stripe | null): Promise<AdminReminders> {
   if (!stripe || !hasSupabaseKeys()) return { waiting: 0, room: null, problem: "Reminder emails only go out from the live website." };
-  const waiting = (await plan(stripe, false)).length;
+  const waiting = (await plan(stripe, false)).due.length;
   if (process.env.NODE_ENV !== "production") return { waiting, room: null, problem: "Reminder emails only go out from the live website." };
   if (remindersOff()) return { waiting, room: null, problem: "Reminder emails are turned off in Railway (FORM_REMINDERS)." };
   if (!siteAddress()) return { waiting, room: null, problem: "Reminder emails are off until APP_BASE_URL is set in Railway." };
@@ -288,4 +325,43 @@ export async function reminderStatus(stripe: Stripe | null): Promise<AdminRemind
   } catch {
     return { waiting, room: null, problem: "Brevo didn't accept the website's key, so reminder emails can't go out. Put a new Brevo API key in Railway." };
   }
+}
+
+/** Why a reminder can't go out, in words for the admin page. */
+export class CantRemind extends Error {}
+
+/**
+ * The admin page's "Send a reminder": what this student is missing, whether or
+ * not one is due. Like the nightly ones, it covers the parent's other children
+ * too. `send` false only says what would go to whom.
+ */
+export async function remindNow(stripe: Stripe | null, studentId: string, send: boolean): Promise<{ to: string; missing: string[] }[]> {
+  const siteUrl = siteAddress();
+  if (!stripe || !hasSupabaseKeys() || process.env.NODE_ENV !== "production") throw new CantRemind("Reminder emails only go out from the live website.");
+  if (!siteUrl) throw new CantRemind("Reminder emails are off until APP_BASE_URL is set in Railway.");
+  // Fresh when asking, so nobody who just paid is chased; sending follows moments later.
+  const { everyone, due, off } = await plan(stripe, !send, true);
+  const student = groupStudents(everyone).find((s) => s.id === studentId);
+  if (!student) throw new CantRemind("That student isn't on record any more. Press Check again.");
+  const name = normalizeChildName(student.name);
+  const theirs = (r: Reminder) => student.emails.includes(r.email) && [...r.forms, ...r.balances].some((x) => normalizeChildName(x.camper) === name);
+  const mine = due.filter(theirs);
+  if (!mine.length) {
+    if (off.some(theirs)) throw new CantRemind("This parent turned reminder emails off, so it wasn't sent. You can still email them yourself.");
+    if (student.weeks.every((w) => w.status === "form_only")) throw new CantRemind(`${student.name} hasn't paid for a week yet, so there's nothing to remind them about. You can email them yourself.`);
+    throw new CantRemind(`${student.name} isn't missing any forms or payments for an upcoming week.`);
+  }
+  if (send) {
+    if (mine.some((r) => r.lastSentAt && Date.now() - Date.parse(r.lastSentAt) < 2 * 60_000)) throw new CantRemind("A reminder was sent to this parent a moment ago.");
+    if ((await emailsLeftToday()) < mine.length * 2 + 10) throw new CantRemind("Today's email limit is nearly used up. Try again tomorrow.");
+    for (const r of mine) {
+      const result = await sendOne(r, siteUrl);
+      if (result === "taken") throw new CantRemind("A reminder was sent to this parent a moment ago.");
+      if (result === "failed") throw new CantRemind(`The email to ${r.email} couldn't be sent. Please try again.`);
+    }
+  }
+  return mine.map((r) => ({
+    to: r.email,
+    missing: [...r.forms.flatMap((f) => f.forms.map((t) => `${f.camper}: ${t}`)), ...r.balances.map((b) => `${b.camper}: ${dollars(b.cents)} for ${b.week}`)],
+  }));
 }

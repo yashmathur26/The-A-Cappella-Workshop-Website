@@ -204,6 +204,37 @@ const sheetText = (w: AdminWeek) => [
 ].filter(Boolean).join(". ");
 const weekStatus = (s: AdminStudent, status: string) => s.weeks.some((w) => w.onSheet?.status === status);
 
+/** Shows what the email would say first, so nobody is emailed by accident. */
+function SendReminder({ s }: { s: AdminStudent }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const send = async () => {
+    setBusy(true);
+    setNote("");
+    setError("");
+    const ask = (really: boolean) => api<{ emails: { to: string; missing: string[] }[] }>("POST", "/api/admin/remind", { student: s.id, send: really });
+    try {
+      const { emails } = await ask(false);
+      if (!window.confirm(`Email ${emails.map((e) => e.to).join(" and ")} now?\n\nStill missing:\n${Array.from(new Set(emails.flatMap((e) => e.missing))).join("\n")}`)) return;
+      const sent = (await ask(true)).emails;
+      setNote(`Reminder sent to ${sent.map((e) => e.to).join(" and ")}.`);
+      void queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/admin/students") });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't send it. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div>
+      <button type="button" onClick={() => void send()} disabled={busy} className="btn !px-5 !py-3">{busy ? "One moment…" : s.reminders ? "Send another reminder" : "Send a reminder"}</button>
+      <p role="status" className={note ? "mt-3 font-bold text-emerald-800" : ""}>{note}</p>
+      {error && <div className="mt-3"><FormError>{error}</FormError></div>}
+    </div>
+  );
+}
+
 function StudentDetails({ s }: { s: AdminStudent }) {
   return (
     <div className="space-y-5">
@@ -212,8 +243,9 @@ function StudentDetails({ s }: { s: AdminStudent }) {
         ["Parent", s.account?.parentName],
         ["Email", <>{s.emails.map((e, i) => <span key={e}>{i > 0 && ", "}<Mail to={e} /></span>)}</>],
         ["Signed up", s.signedUpAt && day(s.signedUpAt)],
-        ["Last reminder email", s.remindedAt && day(s.remindedAt)],
+        ["Reminder emails", s.reminders ? `${s.reminders} sent${s.remindedAt ? `, last one ${day(s.remindedAt)}` : ""}` : "None sent yet"],
       ]} />
+      <SendReminder s={s} />
       {s.account ? (
         <Facts rows={[
           [FORM_TITLES.health, s.account.health ? "Done" : "Not done yet"],
@@ -283,7 +315,7 @@ function Students({ year }: { year: number }) {
               const paid = s.weeks.some((w) => w.status !== "form_only");
               return (
                 <Row key={s.id} title={s.name} sub={s.weeks.map((w) => `${w.location}, ${w.label.replace(/, 20\d\d$/, "")}`).join("; ") || "Week not listed"}
-                  side={<><strong>{due ? `${dollars(due)} ${weekStatus(s, "OVERDUE") ? "overdue" : "due"}` : s.weeks.length > 0 && s.weeks.every((w) => w.onSheet?.status === "CANCELLED") ? "Cancelled" : paid ? "Paid in full" : weekStatus(s, "OVERDUE") ? "Not paid, overdue" : "Not paid"}</strong><br />{s.account ? s.account.formsAsked === 0 ? "No forms yet" : `${s.account.formsDone} of ${s.account.formsAsked} forms` : "No account yet"}</>}>
+                  side={<><strong>{due ? `${dollars(due)} ${weekStatus(s, "OVERDUE") ? "overdue" : "due"}` : s.weeks.length > 0 && s.weeks.every((w) => w.onSheet?.status === "CANCELLED") ? "Cancelled" : paid ? "Paid in full" : weekStatus(s, "OVERDUE") ? "Not paid, overdue" : "Not paid"}</strong><br />{s.account ? s.account.formsAsked === 0 ? "No forms yet" : `${s.account.formsDone} of ${s.account.formsAsked} forms` : "No account yet"}{s.reminders ? <><br />{plural(s.reminders, "reminder")} sent</> : null}</>}>
                   <StudentDetails s={s} />
                 </Row>
               );

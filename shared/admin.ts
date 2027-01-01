@@ -29,6 +29,8 @@ export type AdminStudent = {
   id: string; name: string; emails: string[]; signedUpAt: string | null; weeks: AdminWeek[];
   /** When a parent was last emailed about forms or money. */
   remindedAt?: string | null;
+  /** How many reminder emails about this student have gone out this summer. */
+  reminders?: number;
   /** Null until the parent signs in: only then can they fill the forms in on the site. */
   account: { parentName: string; health: HealthAnswers | null; questionnaireDone: boolean; formsDone: number; formsAsked: number } | null;
 };

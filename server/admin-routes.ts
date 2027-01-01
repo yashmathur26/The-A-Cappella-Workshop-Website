@@ -8,7 +8,7 @@ import {
 import { campYear, locationsWithoutForm, weekLabel, type CampsSetting, type FormsSetting, type GallerySetting, type StaffSetting } from "@shared/site-settings";
 import { healthFacts } from "@shared/parent-forms";
 import { getParent, isAdmin, requireParent, sameOrigin, type Parent } from "./auth";
-import { lastReminders, reminderStatus } from "./reminders";
+import { CantRemind, reminderHistory, remindersAbout, reminderStatus, remindNow } from "./reminders";
 import { adminLinks, loadPeople, loadStudents } from "./admin-data";
 import { isOurImage, listEdits, memoryImage, publicEdits, removeEdit, saveEdit, saveImage } from "./site-content";
 import { codeUses } from "./promo-codes";
@@ -74,9 +74,14 @@ export const liveAdmin = (stripe: Stripe | null): AdminSource => ({
   people: (_req, res) => loadPeople(db(res)),
   students: async (_req, res, fresh, year) => {
     if (!stripe) throw new Error("Stripe is not configured");
-    const [found, sent] = await Promise.all([loadStudents(stripe, db(res), fresh, year), lastReminders()]);
-    const last = (emails: string[]) => emails.map((e) => sent.get(e)).filter(Boolean).sort().pop() ?? null;
-    return { ...found, students: found.students.map((s) => ({ ...s, remindedAt: last(s.emails) })) };
+    const [found, sent] = await Promise.all([loadStudents(stripe, db(res), fresh, year), reminderHistory()]);
+    return {
+      ...found,
+      students: found.students.map((s) => {
+        const about = remindersAbout(sent, s, year);
+        return { ...s, reminders: about.length, remindedAt: about.length ? new Date(about[about.length - 1].at).toISOString() : null };
+      }),
+    };
   },
   links: adminLinks,
   admins: {
@@ -145,6 +150,14 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
     res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="students${yearOf(req) ? `-${yearOf(req)}` : ""}.csv"`).send(csv);
   }));
   api.get("/reminders", route("load reminder emails", async (_req, res) => res.json(await reminderStatus(stripe))));
+  api.post("/remind", route("send that reminder", async (req, res) => {
+    try {
+      res.json({ emails: await remindNow(stripe, String(req.body?.student ?? ""), req.body?.send === true) });
+    } catch (err) {
+      if (!(err instanceof CantRemind)) throw err;
+      res.status(400).json({ message: err.message });
+    }
+  }));
   api.get("/expenses", (req, res) => { res.json(expensesStatus(yearOf(req) ?? campYear())); });
   api.post("/expenses", route("update the expenses sheet", async (req, res) => {
     await updateExpenses();
