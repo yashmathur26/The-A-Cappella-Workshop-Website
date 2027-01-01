@@ -7,6 +7,7 @@ import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
+import { CartManager } from "@/lib/cart";
 import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
@@ -345,6 +346,9 @@ export default function Dashboard() {
   const { data: session } = useSession();
   const { data, error, isLoading, refetch } = useQuery<DashboardData>({ queryKey: KEY, queryFn: () => api("GET", KEY[0]) });
   const [justPaid] = useState(() => new URLSearchParams(window.location.search).get("paid") === "1");
+
+  // Nothing stays in the cart once something has been paid for.
+  useEffect(() => { if (justPaid) CartManager.clearCart(); }, [justPaid]);
 
   // Admins land on the admin page unless they asked to see their own campers.
   const [parentView] = useState(() => /[?&](view|paid|cancelled)=/.test(window.location.search));

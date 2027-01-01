@@ -65,6 +65,7 @@ body.location-wayland {
   html {
     scroll-behavior: smooth;
     background: rgb(var(--brand));
+    overscroll-behavior-y: none;
   }
 
   body,
@@ -238,7 +239,9 @@ body.location-wayland {
     grid-template-rows: 1fr;
     visibility: visible;
   }
+  /* Positioned, or the hidden radio buttons inside escape and stretch the page. */
   .fold > * {
+    position: relative;
     min-height: 0;
     overflow: hidden;
   }

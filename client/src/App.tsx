@@ -95,6 +95,12 @@ function Router() {
   }, [location]);
   useEffect(() => { refreshEdits(); }, [location]);
   usePreloadedSignIn();
+  // Going back after paying can show a saved copy of a page, with the old cart on it.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) window.dispatchEvent(new Event('cartUpdated')); };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   // Show footer on all pages except registration, pay-balance and login
   const showFooter = !location.startsWith('/camp-registration') && 

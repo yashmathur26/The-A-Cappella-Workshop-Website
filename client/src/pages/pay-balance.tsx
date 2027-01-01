@@ -30,6 +30,7 @@ import {
   InputOTPSlot,
 } from "@/components/ui/input-otp";
 import { useToast } from "@/hooks/use-toast";
+import { CartManager } from "@/lib/cart";
 import { useSession } from "@/lib/session";
 
 type BalanceItem = {
@@ -130,6 +131,7 @@ export default function PayBalance() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("paid") === "1") {
+      CartManager.clearCart();
       setPaidSuccess(true);
       window.history.replaceState({}, "", "/pay-balance");
       return;
