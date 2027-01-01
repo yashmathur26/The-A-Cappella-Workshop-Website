@@ -21,4 +21,15 @@ export const IGNORED_SESSIONS = new Set([
   // Free test sign-ups on the live site, December 31, 2026.
   "cs_live_agW8zA84rTF1M470hxQjqeqdgYS8NxxDTUbSXme3j9AeADks8cANV9r5Ec",
   "cs_live_agbLHNNj1OT2TavD7vn9fmw2TF8NzvySDDVUXRwQEeG9wg1UzfoEPVh1zK",
+  // More of them, through January 1, 2027.
+  "cs_live_agjX52hC5zluzBn8s0bcx49vnCKmVgxfhWadUEktzfqD5nD67arsJvemkY",
+  "cs_live_agerige56IStYZydSl6v3xKf76dGT2CsXUC7EquZHZidGaYMT6mg7tJ7hN",
+  "cs_live_agKMMuRw9dBxaTQf06LtfxetS7iTldWfQ2E0RgEcOmYYmpdCWBLV7RLpe4",
+  "cs_live_agQLgpzFNHRKPPuywz2UEVs6BuONQFHI9EPELnejLnpe8VWHV1UTP697tD",
+  "cs_live_ag9TiFObiTSO1ekJ8O86wHJ48dSpsndjuRb4y2YsL8Mp0XvEd9P6wIAknI",
+  "cs_live_agjyI6HHr07fwh3zI98gXIyXKiaEd94NAU81DPwcCvDJcmQh3DCJRORaZz",
+  "cs_live_agEQR9jRw77WXTihV4cK0FyAG6cgk99IFamuXVsv4vJk42OTAboHC5hMfO",
+  "cs_live_agAgZNOkCZOUngIcP5Or1ZBHdGa0YYxXmR0tiR3YELs5yA12mHrcrHmw9a",
+  "cs_live_agt0t6pCMpfulXzfLkStu2wpgE6C07dy8oYjEn5OBJkqq9EggJdxiU7oWZ",
+  "cs_live_agrxUM6CCjyTldx1aweKcelTVG5ZZFFx2CT7Xuau5Dj6mFSRiaINujhX3z",
 ]);
