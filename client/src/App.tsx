@@ -18,6 +18,7 @@ import Staff from "@/pages/staff";
 import PayBalance from "@/pages/pay-balance";
 import FindSignup from "@/pages/find-signup";
 import PayZelle from "@/pages/pay-zelle";
+import { ZelleThanks } from "@/components/ZelleThanks";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Status from "@/pages/status";
@@ -152,7 +153,7 @@ function Router() {
         <Route path="/finish-account"><Redirect to="/dashboard" replace /></Route>
         <Route path="/privacy" component={Privacy} />
         <Route path="/terms" component={Terms} />
-        <Route path="/success" component={Status} />
+        <Route path="/success">{() => { const zelle = new URLSearchParams(window.location.search).get("zelle"); return zelle ? <ZelleThanks key={zelle} id={zelle} /> : <Status />; }}</Route>
         <Route path="/login" component={FreshLogin} />
         <Route path="/dashboard" component={Dashboard} />
         <Route path="/admin"><Suspense fallback={<div className="min-h-[70vh]" />}><Admin /></Suspense></Route>

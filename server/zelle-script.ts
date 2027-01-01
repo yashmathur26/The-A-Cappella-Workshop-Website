@@ -20,9 +20,38 @@ function start() {
 }
 
 function check() {
+  var began = Date.now();
   var saved = PropertiesService.getScriptProperties();
-  var since = Number(saved.getProperty('since')) || Date.UTC(2026, 0, 1);
-  var now = Date.now();
+  var last = JSON.parse(saved.getProperty('told') || '{"at":0,"newest":0}');
+  // Google limits how long scripts run each day, so this only looks at email when a parent is
+  // on the Zelle page, and every 5 minutes anyway.
+  var site = tell([]);
+  var full = began - last.at > 4.5 * 60 * 1000;
+  if (!full && !site.look) return;
+  var today = new Date().toDateString();
+  var quick = JSON.parse(saved.getProperty('quick') || '{}');
+  if (quick.day !== today) quick = { day: today, ms: 0 };
+  while (true) {
+    var since = full ? Number(saved.getProperty('since')) || Date.UTC(2026, 0, 1) : last.newest - 10 * 60 * 1000;
+    var emails = read(since).filter(function (e) { return full || e.at > last.newest; });
+    for (var i = 0; i < emails.length; i += 15) site = tell(emails.slice(i, i + 15));
+    last.newest = emails.reduce(function (t, e) { return Math.max(t, e.at); }, last.newest);
+    if (full) {
+      last.at = began;
+      saved.setProperty('since', String(began - 2 * 24 * 60 * 60 * 1000));
+    }
+    saved.setProperty('told', JSON.stringify(last));
+    if (emails.length) console.log('Done. Zelle emails passed on: ' + emails.length);
+    full = false;
+    // Someone is paying right now: keep looking until the next minute's check takes over.
+    if (!site.hurry || quick.ms > 35 * 60 * 1000 || Date.now() - began > 48 * 1000) break;
+    Utilities.sleep(4000);
+  }
+  quick.ms += Date.now() - began;
+  saved.setProperty('quick', JSON.stringify(quick));
+}
+
+function read(since) {
   var search = 'from:bankofamerica.com {"sent you" "paid you"} after:' + Math.floor(since / 1000);
   var emails = [];
   for (var from = 0; ; from += 100) {
@@ -37,22 +66,17 @@ function check() {
         });
       });
     });
-    if (threads.length < 100) break;
+    if (threads.length < 100) return emails;
   }
-  // Google limits how long scripts run each day, so most checks stop here. With nothing new,
-  // the website still hears from this every 5 minutes, so it knows this is running.
-  var last = JSON.parse(saved.getProperty('told') || '{"at":0,"newest":0}');
-  var newest = emails.reduce(function (t, e) { return Math.max(t, e.at); }, 0);
-  if (newest <= last.newest && now - last.at < 4.5 * 60 * 1000) return;
-  for (var i = 0; i === 0 || i < emails.length; i += 15) {
-    var answer = UrlFetchApp.fetch(SITE + '/api/zelle/emails', {
-      method: 'post', contentType: 'application/json', headers: { 'x-zelle-key': KEY },
-      payload: JSON.stringify({ emails: emails.slice(i, i + 15) }), muteHttpExceptions: true
-    });
-    if (answer.getResponseCode() !== 200) throw new Error('The website did not accept this (' + answer.getResponseCode() + '). It tries again in a minute.');
-  }
-  saved.setProperty('told', JSON.stringify({ at: now, newest: newest }));
-  saved.setProperty('since', String(now - 2 * 24 * 60 * 60 * 1000));
-  console.log('Done. Zelle emails passed on: ' + emails.length);
+}
+
+// Passes emails to the website, which answers whether a parent is waiting.
+function tell(emails) {
+  var answer = UrlFetchApp.fetch(SITE + '/api/zelle/emails', {
+    method: 'post', contentType: 'application/json', headers: { 'x-zelle-key': KEY },
+    payload: JSON.stringify({ emails: emails }), muteHttpExceptions: true
+  });
+  if (answer.getResponseCode() !== 200) throw new Error('The website did not accept this (' + answer.getResponseCode() + '). It tries again in a minute.');
+  return JSON.parse(answer.getContentText());
 }
 `;

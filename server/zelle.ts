@@ -181,15 +181,43 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
 /** Who it's for, in capitals, and only letters any bank allows in a note. */
 const noteNameOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" and ").toUpperCase();
 const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
-  id: order.id, code: order.code, noteName: isName(order.code) ? "" : noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
+  id: order.id, code: order.code, noteName: isName(order.code) ? "" : noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, arrived: paid, balance: order.balance, practice: order.practice,
   weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
 });
 /** Only the family it belongs to can open it. */
 export async function zelleOrders(email: string, id?: string): Promise<ZelleOrder[]> {
   const to = await zelleTo();
   if (!to) return [];
-  return (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid && !o.hidden))
+  const found = (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid && !o.hidden))
     .sort((a, b) => b.order.at.localeCompare(a.order.at)).map((o) => forParent(o.order, o.paid, to));
+  if (id && found[0] && !found[0].paid) {
+    found[0].arrived = await hasArrived(id);
+    watch(id, found[0].arrived);
+  }
+  return found;
+}
+
+/** The bank's email is here. Writing it on the sheet takes a little longer, and the parent needn't wait for that. */
+async function hasArrived(id: string): Promise<boolean> {
+  const [rows, orders] = await Promise.all([allRows("zelle"), ordersNow()]);
+  const all = orders.map((o) => o.order), waiting = orders.filter((o) => !o.paid).map((o) => o.order);
+  return rows.filter((r) => r.message === "new" || r.message === "saving").map((r) => JSON.parse(r.detail) as Stored)
+    .some((p) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS && ordersFor(p, all, waiting)[0]?.id === id);
+}
+
+// Pages open right now, so the script in Gmail knows when to look more often.
+const watching = new Map<string, { first: number; last: number; sent: number }>();
+function watch(id: string, arrived: boolean, sent = false) {
+  if (arrived) return void watching.delete(id);
+  const now = Date.now(), had = watching.get(id);
+  watching.set(id, { first: had && now - had.last < 10 * 60_000 ? had.first : now, last: now, sent: sent ? now : had?.sent ?? 0 });
+}
+/** `hurry`: a parent is paying this minute. `look`: one had the page open in the last 10 minutes. */
+export function scriptShould(): { look: boolean; hurry: boolean } {
+  const now = Date.now();
+  Array.from(watching).forEach(([id, w]) => { if (now - w.last > 10 * 60_000) watching.delete(id); });
+  const all = Array.from(watching.values());
+  return { look: all.length > 0, hurry: all.some((w) => now - w.sent < 3 * 60_000 || (now - w.last < 2 * 60_000 && now - w.first < 8 * 60_000)) };
 }
 
 /** The X on their account page, and its Undo. Nothing changes once it's paid. */
@@ -612,6 +640,20 @@ export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: 
     }
   });
 
+  // "I sent the payment". Nothing counts as paid until the bank's email comes.
+  app.post("/api/parent/zelle/:id/sent", limitPerVisitor(60), sameOrigin, async (req, res) => {
+    try {
+      const email = await whoIs(req, res);
+      if (!email) return res.status(401).json({ message: "Please sign in." });
+      const [order] = await zelleOrders(email.toLowerCase(), req.params.id);
+      if (order && !order.arrived) watch(order.id, false, true);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("[zelle] not noted as sent:", err instanceof Error ? err.message : err);
+      res.status(500).json({ message: "That didn't work. Please try again." });
+    }
+  });
+
   // From the script in the workshop's Gmail.
   app.post("/api/zelle/emails", limitPerVisitor(120), async (req, res) => {
     const given = Buffer.from(String(req.get("x-zelle-key") ?? "")), wanted = Buffer.from(scriptKey());
@@ -623,7 +665,9 @@ export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: 
       await addRows("zelle", read.flatMap((p) => (p ? [{ id: idOf(p.emailId), detail: p }] : [])));
       heardAt = new Date().toISOString();
       if (read.some((p) => !p)) void recordProblem({ kind: "server", message: "A Zelle email from the bank couldn't be read. Check the workshop's inbox for a payment that isn't on the admin page.", page: "Zelle payments" });
-      res.json({ ok: true });
+      // Found theirs, so the script can rest.
+      if (read.length) for (const id of Array.from(watching.keys())) if (await hasArrived(id)) watching.delete(id);
+      res.json({ ok: true, ...scriptShould() });
       void settleZelle(stripe);
     } catch (err) {
       console.error("[zelle] emails not saved:", err instanceof Error ? err.message : err);

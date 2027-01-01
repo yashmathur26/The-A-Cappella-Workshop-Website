@@ -18,6 +18,8 @@ export function useZelleOrders(id?: string, enabled = true) {
       return mine.length || !balanceToken() ? mine : load(balanceToken());
     },
     // The page changes by itself when the payment comes in.
-    refetchInterval: (query) => (id && query.state.data?.[0]?.paid === false ? 20_000 : false),
+    refetchInterval: (query) => (id && query.state.data?.[0]?.paid === false ? 4_000 : false),
+    // Back from the bank's app.
+    refetchOnWindowFocus: Boolean(id),
   });
 }

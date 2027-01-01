@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Check, Copy } from "lucide-react";
-import { AnimatedCheck } from "@/components/ui/animated-check";
 import { BrandButton } from "@/components/ui/brand-button";
 import { FormError } from "@/components/ui/field";
 import { WEEKS_ANNOUNCED } from "@/lib/season";
-import { ApiError, useSession } from "@/lib/session";
+import { api, ApiError, useSession } from "@/lib/session";
 import { useZelleOrders } from "@/lib/zelle";
 
+const zelleThanks = (id: string) => `/success?zelle=${id}`;
 const dollars = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
 const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
 
@@ -42,6 +42,7 @@ function CopyRow({ step, label, value, copy = value, after, note, big = false }:
 
 export default function PayZelle() {
   const [id] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
+  const [, go] = useLocation();
   const { data: session } = useSession();
   const { data, error, isLoading, refetch } = useZelleOrders(id, Boolean(id));
   const order = data?.[0];
@@ -50,7 +51,15 @@ export default function PayZelle() {
     if (signedOut) window.location.replace(`/login?next=${encodeURIComponent(`/pay-zelle?id=${id}`)}`);
   }, [signedOut, id]);
 
-  if (id && (isLoading || signedOut)) return <p role="status" className="wrap min-h-[70vh] py-16 text-lg">Loading…</p>;
+  // The payment came in while this page was open, or it's an old link.
+  const arrived = Boolean(order?.arrived);
+  useEffect(() => { if (arrived) go(zelleThanks(id), { replace: true }); }, [arrived, id, go]);
+  const sent = async () => {
+    await api("POST", `/api/parent/zelle/${id}/sent`).catch(() => {}); // it's still checked for, just less often
+    go(zelleThanks(id));
+  };
+
+  if (id && (isLoading || signedOut || arrived)) return <p role="status" className="wrap min-h-[70vh] py-16 text-lg">Loading…</p>;
   if (error) return <div className="wrap min-h-[70vh] space-y-5 py-16"><FormError>{error.message}</FormError><BrandButton onClick={() => void refetch()}>Try again</BrandButton></div>;
   if (!order) {
     return (
@@ -64,17 +73,6 @@ export default function PayZelle() {
 
   const account = session?.user ? "/dashboard?view=parent" : "/pay-balance";
   const weeks = order.weeks.map((w) => `${w.label}${w.full ? "" : " (deposit)"}`).join(" and ");
-
-  if (order.paid) {
-    return (
-      <div className="wrap min-h-[70vh] py-12 text-center lg:py-16">
-        <div className="flex justify-center text-brand-third"><AnimatedCheck size={64} /></div>
-        <h1 className="display rise mt-4 text-3xl text-brand sm:text-5xl">We got your payment!</h1>
-        <p className="rise mx-auto mt-4 max-w-xl text-lg">{dollars(order.cents)} for {order.childName}, {weeks}. Thank you!</p>
-        <Link href={session?.user ? "/dashboard?view=parent&forms=1" : account} className="btn mt-8">{session?.user ? "Next: fill out forms" : "See my balance"}</Link>
-      </div>
-    );
-  }
 
   return (
     <div className="wrap min-h-[70vh] pb-16 pt-6 lg:pt-10">
@@ -90,10 +88,8 @@ export default function PayZelle() {
           <CopyRow step={3} label="Message, memo or note" value={order.code} after={order.noteName} note={`Paste this into the box your bank calls Message, Memo or Note.${/^\d+ /.test(order.code) ? " Keep the number, since another student has the same name." : ""}`} big />
         </ol>
 
-        <div className="mt-6 rounded-lg bg-mist px-5 py-4" role="status">
-          <p className="text-lg font-black text-brand">Waiting for your payment</p>
-          <p className="mt-1">It usually shows up here a few minutes after you send it, and we'll email you. You can close this page and find it again in your account.</p>
-        </div>
+        <button type="button" onClick={() => void sent()} className="btn mt-6 min-h-14 w-full !text-lg">I sent the payment</button>
+        <p className="mt-3 text-center text-ink/75">Press this after you send it. You can also find this page again in your account.</p>
         <p className="mt-5 text-ink/75">Sent it a while ago and nothing changed? Write to <a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent(`Zelle payment ${order.code}`)}`} className="link-drawn break-words font-bold text-brand">{CAMP_EMAIL}</a>.</p>
         <nav aria-label="More options" className="mt-5 flex flex-wrap gap-x-8 border-t border-line pt-3 font-bold text-brand">
           <Link href={account} className="py-2">{session?.user ? "Go to my account" : "Back to my balance"}</Link>
