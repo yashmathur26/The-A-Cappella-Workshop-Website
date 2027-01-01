@@ -18,7 +18,7 @@ export default function Privacy() {
         <p>We don't sell your information, and there are no ads on this website.</p>
       </PolicyPart>
       <PolicyPart title="Who can see it">
-        <p>The people who run the workshop can see it, and they may tell camp staff what they need to know to keep your child safe. These companies also handle it for us:</p>
+        <p>The people who run the workshop can see it, and they may tell camp staff what they need to know to keep students safe. These companies also handle it for us:</p>
         <ul className={policyList}>
           <li><strong>Google</strong> holds our forms, spreadsheets and email, and handles Google sign-in.</li>
           <li><strong>Stripe</strong> handles card payments.</li>
@@ -28,8 +28,8 @@ export default function Privacy() {
         </ul>
         <p>We may also share information in an emergency, or if the law requires it.</p>
       </PolicyPart>
-      <PolicyPart title="Children">
-        <p>Accounts and forms are for parents and guardians. We ask that a parent or guardian fills them in, or sits with their child for the student questionnaire. If you think a child sent us information without a parent knowing, email us and we'll delete it.</p>
+      <PolicyPart title="Students">
+        <p>Accounts and forms are for parents and guardians. We ask that a parent or guardian fills them in, or sits with the student for the student questionnaire. If you think a student sent us information without a parent knowing, email us and we'll delete it.</p>
       </PolicyPart>
       <PolicyPart title="Photos and videos">
         <p>We may take photos and videos at camp. The health form asks about this. If you change your mind, or want a photo taken off our website or social media, email us.</p>

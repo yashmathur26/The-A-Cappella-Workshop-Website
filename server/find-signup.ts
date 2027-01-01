@@ -119,7 +119,7 @@ export function registerFindSignup(app: Express, stripe: Stripe | null) {
   app.post("/api/find-signup", limit, sameOrigin, express.json({ limit: "2kb" }), (req, res) => {
     const read = (value: unknown) => String(value ?? "").trim().slice(0, 100);
     const child = read(req.body?.childName), parent = read(req.body?.parentName);
-    if (wordsOf(child).length < 2) return res.status(400).json({ message: "Enter your child's first and last name." });
+    if (wordsOf(child).length < 2) return res.status(400).json({ message: "Enter the student's first and last name." });
     if (wordsOf(parent).length < 2) return res.status(400).json({ message: "Enter the parent's first and last name." });
     res.json({ ok: true }); // answered first, so the wait gives nothing away
     tellParents(child, parent).catch((err) => console.error("[find-signup]", err instanceof Error ? err.message : err));

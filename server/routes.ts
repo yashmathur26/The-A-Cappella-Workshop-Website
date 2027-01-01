@@ -607,7 +607,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       if (!formEmail || !childName) {
-        return res.status(400).json({ message: "Email and child name are required" });
+        return res.status(400).json({ message: "Email and student name are required" });
       }
 
       // Registrations belong to an account, and are looked up by its verified
@@ -779,7 +779,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         custom_fields: [
           {
             key: 'child_name',
-            label: { type: 'custom', custom: 'Child name' },
+            label: { type: 'custom', custom: 'Student name' },
             type: 'text',
             optional: true,
             text: { default_value: childName },

@@ -3,7 +3,7 @@ let stop: (() => void) | null = null;
 const ease = (t: number) => 0.5 - Math.cos(Math.PI * t) / 2;
 
 /**
- * A slow, soft scroll to part of the page. The visitor's own scrolling, tap or
+ * A quick, soft scroll to part of the page. The visitor's own scrolling, tap or
  * key press ends it. Jumps for anyone who asked their device for less motion.
  */
 export function glideTo(el: Element | null, block: "start" | "center" = "start"): void {
@@ -17,7 +17,7 @@ export function glideTo(el: Element | null, block: "start" | "center" = "start")
     return Math.min(Math.max(0, window.scrollY + box.top - gap), document.documentElement.scrollHeight - window.innerHeight);
   };
   const from = window.scrollY;
-  const length = Math.min(3600, 1300 + Math.abs(target() - from) * 1.1);
+  const length = Math.min(1100, 450 + Math.abs(target() - from) * 0.35);
   const began = performance.now();
   let frame = 0;
   const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;

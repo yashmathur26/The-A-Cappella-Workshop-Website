@@ -70,9 +70,9 @@ export default function Status() {
 
           {(another || hasAccount) && (
             <section aria-labelledby="next-step" className="rise mt-6 rounded-xl bg-brand p-5 text-white sm:p-8" style={{ ['--d' as string]: 2 }}>
-              <h2 id="next-step" className="text-2xl font-black">{another ? `Next: sign up child ${count.done + 1} of ${count.total}` : 'Next: fill out the camp forms'}</h2>
+              <h2 id="next-step" className="text-2xl font-black">{another ? `Next: sign up student ${count.done + 1} of ${count.total}` : 'Next: fill out the camp forms'}</h2>
               <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
-                {another && <Link href={NEXT_CHILD} className={nextButton}>Sign up child {count.done + 1} <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden /></Link>}
+                {another && <Link href={NEXT_CHILD} className={nextButton}>Sign up student {count.done + 1} <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden /></Link>}
                 {hasAccount && <Link href={FORMS} data-testid="button-fill-forms" className={another ? 'btn btn-line-white min-h-14 flex-1 !px-4 !py-3 !text-lg' : `${nextButton} sm:max-w-md`}>Fill out forms {!another && <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden />}</Link>}
               </div>
             </section>
@@ -99,7 +99,7 @@ export default function Status() {
 
           <nav aria-label="More options" className="mt-6 flex flex-wrap justify-center gap-x-8 border-t border-line pt-3 font-bold text-brand">
             {hasAccount && <Link href={ACCOUNT} className="py-2">Go to my account</Link>}
-            {WEEKS_ANNOUNCED && !another && <Link href={NEXT_CHILD} className="py-2">Register another child</Link>}
+            {WEEKS_ANNOUNCED && !another && <Link href={NEXT_CHILD} className="py-2">Register another student</Link>}
             <Link href="/" className="py-2">Return to Home</Link>
           </nav>
         </div>

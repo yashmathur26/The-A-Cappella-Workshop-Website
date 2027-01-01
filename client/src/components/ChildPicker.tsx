@@ -37,22 +37,22 @@ export function ChildChooser({ count, onCount, campers, picked, onPick, name, cl
   const step = "grid h-11 w-11 place-items-center text-brand transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:text-ink/30 disabled:hover:bg-transparent";
   const options = [
     ...campers.map((c) => ({ id: c.id, name: c.name, note: bookedWeeks(c).map((w) => w.weekLabel.replace(/, \d{4}$/, "")).join(", ") })),
-    { id: "new", name: "New child", note: "" },
+    { id: "new", name: "New student", note: "" },
   ];
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-4">
-        <p className="font-bold leading-snug text-brand">How many children?</p>
-        <div role="group" aria-label="Number of children" className="flex shrink-0 items-center overflow-hidden rounded-lg border border-line">
-          <button type="button" className={step} aria-label="One fewer child" disabled={total <= done + 1} onClick={() => onCount({ total: total - 1, done })}><Minus size={16} /></button>
+        <p className="font-bold leading-snug text-brand">How many students?</p>
+        <div role="group" aria-label="Number of students" className="flex shrink-0 items-center overflow-hidden rounded-lg border border-line">
+          <button type="button" className={step} aria-label="One fewer student" disabled={total <= done + 1} onClick={() => onCount({ total: total - 1, done })}><Minus size={16} /></button>
           <span aria-live="polite" className="w-6 text-center text-lg font-black tabular-nums text-brand">{total}</span>
-          <button type="button" className={step} aria-label="One more child" disabled={total >= MOST} onClick={() => onCount({ total: total + 1, done })}><Plus size={16} /></button>
+          <button type="button" className={step} aria-label="One more student" disabled={total >= MOST} onClick={() => onCount({ total: total + 1, done })}><Plus size={16} /></button>
         </div>
       </div>
 
       {campers.length > 0 && (
         <fieldset className="mt-4 min-w-0">
-          <legend className="mb-2 text-base text-ink/75">{total > 1 ? `Who is child ${done + 1} of ${total}?` : "Who is it for?"}</legend>
+          <legend className="mb-2 text-base text-ink/75">{total > 1 ? `Who is student ${done + 1} of ${total}?` : "Who is it for?"}</legend>
           <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
             {options.map((o) => (
               <label
@@ -73,7 +73,7 @@ export function ChildChooser({ count, onCount, campers, picked, onPick, name, cl
 
       {total > 1 && (
         <p className="mt-3 break-words text-base text-ink/75">
-          <strong className="text-brand">Child {done + 1} of {total}{name && `: ${name}`}.</strong> {done + 1 < total ? `Child ${done + 2} comes after you pay.` : "This is the last one."}
+          <strong className="text-brand">Student {done + 1} of {total}{name && `: ${name}`}.</strong> {done + 1 < total ? `Student ${done + 2} comes after you pay.` : "This is the last one."}
         </p>
       )}
     </div>

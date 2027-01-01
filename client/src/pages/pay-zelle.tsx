@@ -97,7 +97,7 @@ export default function PayZelle() {
         <p className="mt-5 text-ink/75">Sent it a while ago and nothing changed? Write to <a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent(`Zelle payment ${order.code}`)}`} className="link-drawn break-words font-bold text-brand">{CAMP_EMAIL}</a>.</p>
         <nav aria-label="More options" className="mt-5 flex flex-wrap gap-x-8 border-t border-line pt-3 font-bold text-brand">
           <Link href={account} className="py-2">{session?.user ? "Go to my account" : "Back to my balance"}</Link>
-          {WEEKS_ANNOUNCED && session?.user && <Link href="/camp-registration?child=new" className="py-2">Register another child</Link>}
+          {WEEKS_ANNOUNCED && session?.user && <Link href="/camp-registration?child=new" className="py-2">Register another student</Link>}
         </nav>
       </div>
     </div>

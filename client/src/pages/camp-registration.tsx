@@ -591,7 +591,7 @@ export default function Register() {
     if (already.length) {
       toast({
         title: `${known!.name} is already signed up`,
-        description: `${known!.name} already has ${already.map((w) => w.weekLabel).join(' and ')}. Remove it from your cart, or change the student's name if this is for another child.`,
+        description: `${known!.name} already has ${already.map((w) => w.weekLabel).join(' and ')}. Remove it from your cart, or change the student's name if this is for another student.`,
         variant: "destructive",
       });
       return;
@@ -1405,7 +1405,7 @@ export default function Register() {
                       <Input
                         value={childName}
                         onChange={(e) => setChildName(e.target.value)}
-                        placeholder="Child's name"
+                        placeholder="Student's name"
                         className="bg-white border-line text-ink placeholder:text-ink/60"
                       />
                       <Input

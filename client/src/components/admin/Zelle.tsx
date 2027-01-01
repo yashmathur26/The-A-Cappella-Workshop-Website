@@ -105,7 +105,7 @@ function Payment({ p, students, prices }: { p: ZellePayment; students: AdminStud
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
         {(!choosing || lines[0].student) && <button type="button" disabled={busy || !ready} onClick={confirm} className="btn !px-5 !py-3">{busy ? "Saving…" : choosing ? "Add it to the sheet" : "Yes, add it"}</button>}
         {!choosing && !p.already && <button type="button" onClick={() => setEditing(true)} className={link}>No, it's for someone else</button>}
-        {choosing && lines[0].student && lines.length < 8 && <button type="button" onClick={() => setLines([...lines, { ...empty, dollars: "" }])} className={link}>It's for two weeks or children</button>}
+        {choosing && lines[0].student && lines.length < 8 && <button type="button" onClick={() => setLines([...lines, { ...empty, dollars: "" }])} className={link}>It's for two weeks or students</button>}
         {choosing && lines.length > 1 && <button type="button" onClick={() => setLines(lines.slice(0, -1))} className={link}>Remove the last one</button>}
         <button type="button" disabled={busy} onClick={() => void act({ ignore: true })} className={link}>{p.already ? "No, it's the same one" : "It's not for camp"}</button>
         <a href={`https://mail.google.com/mail/?authuser=${OWNER_EMAIL}#all/${p.id}`} target="_blank" rel="noopener noreferrer" className={`${link} inline-flex items-center gap-0.5`}>See the email<ArrowUpRight size={16} aria-hidden /></a>

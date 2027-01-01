@@ -39,7 +39,7 @@ export default function FindSignup() {
             <p>
               Nothing after 10 minutes, or can't open that inbox any more? Write to{" "}
               <a href={`mailto:${CAMP_EMAIL}`} className="link-drawn break-words font-bold text-brand">{CAMP_EMAIL}</a>{" "}
-              with your child's name and camp week.
+              with the student's name and camp week.
             </p>
             <div className="flex flex-wrap gap-x-6 gap-y-1 pt-2 font-bold text-brand">
               <button type="button" onClick={() => setSent(false)} className="py-2">Try again</button>
@@ -49,7 +49,7 @@ export default function FindSignup() {
         ) : (
           <form onSubmit={submit} className="mt-4 space-y-5">
             <p className="text-lg">Not sure which email you used? Enter both names and we'll email the address on the sign-up. Small spelling mistakes are fine.</p>
-            <Field label="Child's full name" name="childName" autoComplete="off" value={childName} onChange={setChildName} required maxLength={100} />
+            <Field label="Student's full name" name="childName" autoComplete="off" value={childName} onChange={setChildName} required maxLength={100} />
             <Field label="Parent's full name" name="parentName" autoComplete="name" value={parentName} onChange={setParentName} required maxLength={100} hint="The parent who signed them up" />
             <FormError>{error}</FormError>
             <BrandButton type="submit" disabled={busy}>{busy ? "One moment…" : "Email me"}</BrandButton>

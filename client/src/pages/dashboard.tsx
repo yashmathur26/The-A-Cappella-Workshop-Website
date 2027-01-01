@@ -381,7 +381,7 @@ export default function Dashboard() {
         <h1 className="display text-3xl text-brand sm:text-4xl">My account</h1>
         <div className="flex flex-wrap gap-x-6 font-bold text-brand">
           {camper && WEEKS_ANNOUNCED && currentWeeks(camper).length > 0 && <Link href={`/camp-registration?child=${camper.id}`} className="py-2">Add a week for {camper.name.split(" ")[0]}</Link>}
-          {camper && WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="py-2">Register another child</Link>}
+          {camper && WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="py-2">Register another student</Link>}
           {session?.user?.isAdmin && <Link href="/admin" className="py-2">Admin</Link>}
           <button type="button" onClick={() => void logOut()} className="py-2">Sign out</button>
         </div>
