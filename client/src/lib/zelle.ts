@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { ZelleOrder } from "@shared/admin";
 import { api, ApiError } from "@/lib/session";
 
-/** Whether parents can pay with Zelle here. Off until an admin says where it should go. */
-export const useZelleOn = () => useQuery<{ on: boolean }>({ queryKey: ["/api/zelle"], queryFn: () => api("GET", "/api/zelle"), staleTime: 5 * 60_000 }).data?.on === true;
+/** Whether parents can pay with Zelle here. Undefined until it's known. */
+export const useZelleOn = () => useQuery<{ on: boolean }>({ queryKey: ["/api/zelle"], queryFn: () => api("GET", "/api/zelle"), staleTime: 5 * 60_000 }).data?.on;
 
 /** From the "Pay Remaining Balance" page, where a parent can prove their email without signing in. */
 const balanceToken = () => sessionStorage.getItem("balanceToken") ?? "";

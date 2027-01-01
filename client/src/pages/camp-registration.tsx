@@ -20,6 +20,7 @@ import { glideTo } from '@/lib/glide';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
 import { useZelleOn } from '@/lib/zelle';
+import { PayChoice, type PayWith } from '@/components/PayChoice';
 import { RegistrationForm } from '@/components/RegistrationForm';
 import { useToast } from '@/hooks/use-toast';
 import { useLocation as useWouterLocation } from 'wouter';
@@ -117,6 +118,12 @@ export default function Register() {
   const [isResuming, setIsResuming] = useState(false);
   const { data: session } = useSession();
   const zelle = useZelleOn();
+  // Kept for this tab, so it's still chosen after signing in.
+  const [payWith, setPayWith] = useState<PayWith>(() => (sessionStorage.getItem('pay-with') === 'zelle' ? 'zelle' : 'card'));
+  const choosePayWith = (how: PayWith) => { sessionStorage.setItem('pay-with', how); setPayWith(how); };
+  // Not when a code takes everything off: there's nothing to send.
+  const somethingToPay = CartManager.getCartSubtotal() > 0 && (CartManager.isFreeTest() || CartManager.getCartTotal() > 0);
+  const byZelle = payWith === 'zelle' && zelle !== false && somethingToPay;
   // Children this parent has signed up before. The page works the same without them.
   const { data: family, isLoading: familyLoading } = useQuery<DashboardData>({
     queryKey: ['/api/parent/dashboard'], queryFn: () => api('GET', '/api/parent/dashboard'), enabled: Boolean(session?.user) && WEEKS_ANNOUNCED, retry: false,
@@ -545,7 +552,7 @@ export default function Register() {
     }
   };
 
-  const proceedToPayment = async (payWith: 'card' | 'zelle' = 'card') => {
+  const proceedToPayment = async () => {
     if (cart.length === 0) return;
     
     // Check if form has been submitted
@@ -609,12 +616,12 @@ export default function Register() {
         parentEmail: contact.parentEmail,
         childName: contact.childName,
         parentName: contact.parentName || undefined,
-        payWith,
+        payWith: byZelle ? 'zelle' : 'card',
       });
       
       const data = await response.json();
       
-      if (data.url && payWith === 'zelle') {
+      if (data.url && byZelle) {
         // Signed up; the next page says what to send. The cart is done with.
         saveChildCount({ ...childCount, done: childCount.done + 1 });
         localStorage.removeItem('registration-session-id');
@@ -748,7 +755,7 @@ export default function Register() {
 
   // The phone's one button: the form, then contact details if they're missing, then payment.
   const haveContact = Boolean(parentEmail.trim() && childName.trim());
-  const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : 'Proceed to Checkout';
+  const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : byZelle ? 'Pay with Zelle' : 'Proceed to Checkout';
   const nextOnPhone = () => {
     setShowMobileCart(false);
     if (!formSubmitted) openForm();
@@ -770,6 +777,8 @@ export default function Register() {
   const discountAmount = CartManager.getDiscountAmount();
   const cartTotal = CartManager.getCartTotal();
   const freeTest = CartManager.isFreeTest();
+  const feeNote = byZelle ? (freeTest ? "Testing: you'll send just $1." : 'No card fee') : freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout';
+  const payChoice = zelle && somethingToPay ? <PayChoice value={payWith} onChange={choosePayWith} /> : null;
   const hasDiscount = discountAmount > 0;
 
   const registrationFormBaseUrl = locationData[currentLocation].formUrl;
@@ -845,7 +854,7 @@ export default function Register() {
   const { pricing } = locationData[currentLocation];
   const paymentOptions = (
     <p className="w-full text-ink/85 lg:text-lg">
-      Pay in full, or save a spot with a non-refundable ${pricing.deposit} deposit. We'll email you an invoice for the rest.
+      Pay in full, or save a spot with a non-refundable ${pricing.deposit} deposit. We'll email you an invoice for the rest.{zelle && ' You can pay by card or Zelle.'}
     </p>
   );
 
@@ -1107,12 +1116,7 @@ export default function Register() {
                         <button type="button" onClick={() => setShowContactModal(true)} className="mx-auto mt-2 block px-4 py-2 font-bold text-brand">
                           Edit info
                         </button>
-                        {zelle && cartSubtotal > 0 && (
-                          <p className="mb-2 text-center text-base text-ink/75">
-                            Can't pay by card?{' '}
-                            <button type="button" onClick={() => void proceedToPayment('zelle')} disabled={isLoading} data-testid="button-zelle" className="py-2 font-bold text-brand underline">Use Zelle instead</button>
-                          </p>
-                        )}
+                        {payChoice && <div className="mb-4 mt-2">{payChoice}</div>}
                       </>
                     ) : (
                       <BrandButton className="mt-6 w-full" onClick={() => setShowContactModal(true)}>Enter Contact Info to Checkout</BrandButton>
@@ -1267,11 +1271,13 @@ export default function Register() {
                     <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
+                {/* After the form it's next to the details instead. */}
+                {payChoice && !formSubmitted && <div className="mb-4">{payChoice}</div>}
                 <div className="mb-1 flex justify-between text-xl font-bold">
                   <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout'}</p>
+                <p className="text-sm text-ink/75">{feeNote}</p>
                 <p className="mb-3 text-sm text-ink/75">
                   {zelle ? 'Paying by check?' : 'Zelle or check?'}{' '}
                   <a href="mailto:theacappellaworkshop@gmail.com" className="inline-block py-1 font-bold text-brand hover:underline">Email us</a>
@@ -1303,7 +1309,7 @@ export default function Register() {
                         <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Processing…</span>
                       ) :
                        !parentEmail.trim() || !childName.trim() ? 'Enter Contact Info' :
-                       'Proceed to Checkout'}
+                       byZelle ? 'Pay with Zelle' : 'Proceed to Checkout'}
                     </Button>
                   )}
                   {cartItems.length > 1 && <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>}
@@ -1442,11 +1448,12 @@ export default function Register() {
                     <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
+                {payChoice && <div className="mb-4">{payChoice}</div>}
                 <div className="flex justify-between text-xl font-bold">
                   <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="mb-3 text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout'}</p>
+                <p className="mb-3 text-sm text-ink/75">{feeNote}</p>
                 <Button className="h-12 w-full rounded-lg border-0 bg-brand text-lg font-semibold text-white hover:bg-brand-deep" onClick={nextOnPhone} disabled={isLoading}>
                   {nextLabel}
                 </Button>
@@ -1634,7 +1641,7 @@ export default function Register() {
                       <span className="text-ink font-semibold">Total</span>
                       <span className="text-ink font-bold">${cartTotal.toFixed(2)}</span>
                     </div>
-                    <p className="text-ink/70 text-sm mt-2">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee added at checkout'}</p>
+                    <p className="text-ink/70 text-sm mt-2">{feeNote}</p>
                   </div>
 
                   {/* Proceed Button */}
@@ -1652,7 +1659,7 @@ export default function Register() {
                     }}
                     disabled={!parentEmail.trim() || !childName.trim() || isLoading || isApplyingCode}
                   >
-                    {isLoading ? 'Processing...' : isApplyingCode ? 'Applying code...' : `Proceed to Checkout — $${cartTotal.toFixed(2)}`}
+                    {isLoading ? 'Processing...' : isApplyingCode ? 'Applying code...' : byZelle ? 'Pay with Zelle' : `Proceed to Checkout — $${cartTotal.toFixed(2)}`}
                   </Button>
 
                   <p className="text-center text-ink/70 text-sm">

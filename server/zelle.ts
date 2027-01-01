@@ -100,11 +100,12 @@ async function move(row: Row, message: string, detail = row.detail): Promise<Row
 // --- Where parents send it -------------------------------------------------
 
 let sendTo: { value: ZelleTo | null; at: number } | null = null;
-/** Null until an admin fills it in, and then the "Pay with Zelle" buttons appear. */
+/** The workshop's own email unless an admin changed it. Null when an admin emptied it, which hides Zelle. */
 export async function zelleTo(maxAgeMs = 60_000): Promise<ZelleTo | null> {
   if (!sendTo || Date.now() - sendTo.at > maxAgeMs) {
-    const value = (JSON.parse((await allRows("zelle_to"))[0]?.detail ?? "null") ?? null) as ZelleTo | null;
-    sendTo = { value: value?.address ? value : null, at: Date.now() };
+    const [row] = await allRows("zelle_to");
+    const value: ZelleTo = row ? JSON.parse(row.detail) : { address: CAMP_EMAIL, name: "" };
+    sendTo = { value: value.address ? value : null, at: Date.now() };
   }
   return sendTo.value;
 }
@@ -116,7 +117,7 @@ export async function saveZelleTo(to: ZelleTo): Promise<void> {
   await addRows("zelle_to", [{ id: "zelle-to", detail: to }]);
   const [row] = await allRows("zelle_to");
   await move(row, "new", JSON.stringify(to));
-  await zelleTo(0);
+  sendTo = null;
 }
 
 // --- "Pay with Zelle" ------------------------------------------------------

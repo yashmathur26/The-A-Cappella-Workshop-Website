@@ -699,7 +699,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!(await zelleTo())) return res.status(400).json({ message: "Zelle isn't available right now. Please pay by card, or email theacappellaworkshop@gmail.com." });
         const practice = lines.some((line) => line.pretend);
         if (practice && !lines.every((line) => line.pretend)) return res.status(400).json({ message: "Please pay for practice weeks separately." });
-        if (!practice && cartTotal <= 0) return res.status(400).json({ message: "There's nothing to pay. Use the other button to finish." });
+        if (!practice && cartTotal <= 0) return res.status(400).json({ message: "There's nothing to pay. Choose Card to finish." });
         const zelleId = await takeSpots(stripe, spots, () => startZelleOrder({
           emails: [parentEmail, typedEmail], parents: [parentName, accountName].filter(Boolean), childName, promo: appliedCode, balance: false, practice,
           weeks: lines.map((line, i) => ({ weekId: line.weekId, label: line.label, childName, cents: Math.round(prices[i] * 100), full: line.paymentType === "full" })).filter((w) => w.cents > 0),

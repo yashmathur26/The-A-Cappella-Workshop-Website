@@ -157,7 +157,7 @@ function Setup({ data }: { data: AdminZelle }) {
     <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
       <section>
         <h2 className="text-2xl font-black text-brand">Where parents send it</h2>
-        <p className="mt-2">{data.to ? "Parents can pay with Zelle now. To turn it off, empty the first box and save." : "Parents can't see the Zelle option yet. Press Save to turn it on."}</p>
+        <p className="mt-2">{data.to ? "Parents can pay with Zelle now. To turn it off, empty the first box and save." : "Zelle is turned off. Press Save to turn it on."}</p>
         <form onSubmit={submit} className="mt-4 space-y-4">
           <label className="block"><span className="mb-1.5 block font-bold">Your Zelle email or phone number</span><input value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} /></label>
           <label className="block"><span className="mb-1.5 block font-bold">Name parents will see in Zelle</span><input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} /></label>
