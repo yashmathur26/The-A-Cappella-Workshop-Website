@@ -17,6 +17,7 @@ import { recordProblem } from "./site-problems";
 import { allFormLinks } from "./site-settings";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
 import { zelleScript } from "./zelle-script";
+import { ZELLE_WORDS } from "./zelle-words";
 
 /**
  * Zelle payments, read from the bank's emails by a script in the workshop's
@@ -129,8 +130,16 @@ type Order = {
   cents: number; promo: string; balance: boolean; practice: boolean; at: string;
 };
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ", DIGITS = "23456789"; // none that look alike
-/** Short, like "K7M4": the child's name goes after it. Letter, digit, letter, digit is never a word, a date or a price. */
-const newCode = () => [LETTERS, DIGITS, LETTERS, DIGITS].map((from) => from[randomInt(from.length)]).join("");
+/** How codes looked before they were words, like "K7M4". Those still work, and these are used if the words ever run out. */
+const letterCode = () => [LETTERS, DIGITS, LETTERS, DIGITS].map((from) => from[randomInt(from.length)]).join("");
+const isWord = (code: string) => /^[A-Z]{4}$/.test(code);
+/** An easy word, like "FROG", that no other account has and that isn't anyone's name. */
+function newCode(all: Order[]): string {
+  const used = new Set(all.flatMap((o) => [o.code, ...[o.childName, ...o.parents, ...o.weeks.map((w) => w.childName)].flatMap(wordsOf).map((w) => w.toUpperCase())]));
+  const free = ZELLE_WORDS.filter((w) => !used.has(w));
+  if (free.length) return free[randomInt(free.length)];
+  for (;;) { const code = letterCode(); if (!used.has(code)) return code; }
+}
 const ordersNow = async () => (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
 
 /** Practice weeks are free, so trying this out asks for $1 in all. */
@@ -151,8 +160,7 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
     await move(had.row, "new");
     return had.order.id;
   }
-  let code = all.find((o) => o.order.emails[0] === order.emails[0])?.order.code;
-  while (!code || all.some((o) => o.order.code === code && o.order.emails[0] !== order.emails[0])) code = newCode();
+  const code = all.find((o) => o.order.emails[0] === order.emails[0] && isWord(o.order.code))?.order.code ?? newCode([...all.map((o) => o.order), { ...order, code: "", id: "", at: "" }]);
   const id = randomBytes(10).toString("hex");
   await addRows("zelle_order", [{ id, detail: { ...order, id, code, at: new Date().toISOString() } }]);
   return id;
@@ -188,8 +196,16 @@ export async function zelleCodeUses(): Promise<{ code: string; at: number; weekI
 // --- Whose is it? ----------------------------------------------------------
 
 type Student = Pick<AdminStudent, "id" | "name" | "emails" | "weeks">;
-/** On its own in the note, though the name may be stuck to the end of it. */
-const hasCode = (p: Pick<Stored, "note">, o: Order) => new RegExp(`(^|[^A-Z0-9])${o.code.split("").join("[ -]?")}(?![0-9])`, "i").test(p.note);
+/**
+ * A word has to start the note or come right before the child's name, since it
+ * could be in a note by chance. The name may be stuck to the end of either kind.
+ */
+function hasCode(p: Pick<Stored, "note">, o: Order): boolean {
+  if (!isWord(o.code)) return new RegExp(`(^|[^A-Z0-9])${o.code.split("").join("[ -]?")}(?![0-9])`, "i").test(p.note);
+  const said = p.note.normalize("NFD").replace(/[\u0300-\u036f'’`]/g, "").toUpperCase().match(/[A-Z0-9]+/g) ?? [];
+  const children = o.weeks.map((w) => (wordsOf(w.childName.replace(/['’`]/g, ""))[0] ?? "").toUpperCase()).filter(Boolean);
+  return said[0] === o.code || said.some((word, i) => children.some((name) => word === o.code + name || (word === o.code && said[i + 1] === name)));
+}
 const lastOf = (words: string[]) => (words.length > 1 ? words[words.length - 1] : "");
 
 /** How well the sender's name and note fit a family. 50 or more needs a full name. */

@@ -87,7 +87,7 @@ export default function PayZelle() {
         <ol className="mt-3 border-t border-line">
           <CopyRow step={1} label="Send to" value={order.to.address} note={order.to.name && `It should show up as ${order.to.name}`} />
           <CopyRow step={2} label="Amount" value={dollars(order.cents)} copy={(order.cents / 100).toFixed(2)} note="Please send exactly this much, in one payment" />
-          <CopyRow step={3} label="Note or memo" value={order.code} after={order.noteName} note={order.noteName ? "Your family's code, then who it's for" : "Your family's code. It's always the same"} big />
+          <CopyRow step={3} label="Message, memo or note" value={order.code} after={order.noteName} note="Paste this into the box your bank calls Message, Memo or Note. It tells us the payment is yours" big />
         </ol>
 
         <div className="mt-6 rounded-lg bg-mist px-5 py-4" role="status">
