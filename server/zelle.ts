@@ -8,7 +8,7 @@ import { forgetEveryone, groupStudents, loadEveryone } from "./admin-data";
 import { getWeekFullPriceCents, normalizeChildName } from "./balance";
 import { sendRawEmail } from "./brevo";
 import { CAMP_EMAIL, escapeHtml, letterPage, link, SITE, text } from "./email-layout";
-import { expensesSoon, sheetsApi, updateExpenses, withSheets } from "./expenses";
+import { expensesSoon, sheetsApi, updateExpenses, withSheets, type StudentWeek } from "./expenses";
 import { addZelle, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
 import { sameParent } from "./families";
 import { SheetAccessError, spreadsheetId, type SheetRequest } from "./google-sheets";
@@ -198,6 +198,11 @@ export async function zelleHolds(): Promise<{ weekId: string; email: string; chi
   return (await ordersNow()).filter((o) => !o.order.balance && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
     .flatMap((o) => o.order.weeks.map((w) => ({ weekId: w.weekId, email: o.order.emails[0], childName: o.order.childName })));
 }
+/** Everyone who chose Zelle for a new week and hasn't paid. They aren't on the expenses sheet yet. */
+export async function zelleWaiting(): Promise<StudentWeek[]> {
+  return (await ordersNow()).filter((o) => !o.paid && !o.order.balance)
+    .flatMap(({ order: o }) => o.weeks.map((w) => ({ weekId: w.weekId, name: w.childName, emails: o.emails })));
+}
 /** Promo codes used on paid Zelle sign-ups, for codes with a limit. */
 export async function zelleCodeUses(): Promise<{ code: string; at: number; weekIds: string[] }[]> {
   return (await ordersNow()).filter((o) => o.paid && o.order.promo && !o.order.balance)
@@ -374,6 +379,8 @@ export async function listZelle(year: number, students: Student[], parentsOf: (s
 
 /** Why it can't be saved, in words for the admin page. Nothing was changed. */
 export class CantSave extends Error {}
+/** They have no row on that week's tab. */
+class NotOnTab extends CantSave {}
 /** Google was asked to change the sheet and didn't say whether it did. */
 class MaybeSaved extends CantSave {
   constructor() { super("Google didn't say whether that was saved. Look at the week's tab to see if the payment is there. If it isn't, try again in a few minutes."); }
@@ -399,7 +406,8 @@ export async function writeToSheet(parts: SheetPart[], year: number): Promise<vo
       const alike = view.people.filter((r) => samePerson(student, r));
       const sure = alike.filter((r) => r.emails.some((e) => student.emails.includes(e)));
       const rows = sure.length ? sure : alike;
-      if (rows.length !== 1) throw new CantSave(rows.length ? `${student.name} is on the ${view.tab.title} tab more than once, so type this one in yourself.` : `${student.name} isn't on the ${view.tab.title} tab of the sheet yet. Add them, then try again.`);
+      if (!rows.length) throw new NotOnTab(`${student.name} isn't on the ${view.tab.title} tab of the sheet yet. Add them, then try again.`);
+      if (rows.length > 1) throw new CantSave(`${student.name} is on the ${view.tab.title} tab more than once, so type this one in yourself.`);
       // The row itself has the last word: what was loaded before can be out of date, and nothing may be counted twice.
       if (expect && levelOf(rows[0]) !== expect) throw new CantSave(`${student.name} is marked as paid on the ${view.tab.title} tab already, so this may be a second payment.`);
       const change = addZelle(view, rows[0], payment);
@@ -431,7 +439,13 @@ async function record(row: Row, parts: SheetPart[], by: string): Promise<void> {
   const claimed = await move(row, "saving");
   if (!claimed) throw new CantSave(GONE);
   try {
-    await withSheets(() => writeToSheet(parts, yearOf(parts[0].student.id)));
+    const write = () => withSheets(() => writeToSheet(parts, yearOf(parts[0].student.id)));
+    await write().catch(async (err) => {
+      if (!(err instanceof NotOnTab)) throw err;
+      // They were kept off the sheet until their money came in.
+      await updateExpenses(parts.map((p) => ({ weekId: p.week.weekId, name: p.student.name, emails: p.student.emails })));
+      await write();
+    });
   } catch (err) {
     // When it may have been saved it stays claimed, so it isn't tried again without somebody looking.
     if (!(err instanceof MaybeSaved)) await move(claimed, "new");
@@ -528,7 +542,7 @@ async function settle(stripe: Stripe | null) {
   const ready = open.filter(({ row }) => Date.now() - (triedAt.get(tryKey(row)) ?? 0) > RETRY_MS);
   if (!ready.length) return;
   ready.forEach(({ row }) => triedAt.set(tryKey(row), Date.now()));
-  await updateExpenses(); // so new sign-ups have a row, and card deposits are already on it
+  await updateExpenses(); // so card deposits are already on it
 
   for (const { row, p } of ready.sort((a, b) => a.p.sentAt.localeCompare(b.p.sentAt))) {
     // Read again each time: the last one may have changed what's owed.

@@ -8,7 +8,7 @@ import { computeEveryone, getWeekFullPriceCents, normalizeChildName, parseTracke
 import { groupFamilies } from "./families";
 import {
   addPaymentColumn, addRevenueLine, dateTab, dueDate, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
-  type Card, type Level, type PlannedWeek, type Signup,
+  type Card, type Hold, type Level, type PlannedWeek, type Signup,
 } from "./expenses-plan";
 import { formNames } from "./google-forms";
 import { changeSheet, listTabs, readTabs, SheetAccessError, sheetsAccount, spreadsheetId, type SheetRequest } from "./google-sheets";
@@ -16,6 +16,7 @@ import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { recordProblem } from "./site-problems";
 import { allFormLinks, freshSettings } from "./site-settings";
 import { updateWeekCounts } from "./week-counts";
+import { zelleWaiting } from "./zelle";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
 
 /**
@@ -154,7 +155,7 @@ async function preparePayments(year: number) {
   await sheetsApi.changeSheet(id, addPaymentColumn(tab));
 }
 
-export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false) {
+export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false, hold?: Hold) {
   const id = spreadsheetId(link(year))!;
   const ours = year >= FIRST_AUTOMATIC_YEAR;
   const weeks = settings.camps.weeks.filter((w) => isOnSheet(w) && Number(w.start.slice(0, 4)) === year).sort((a, b) => a.start.localeCompare(b.start));
@@ -202,7 +203,7 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
   }
 
   const signups = buildSignups(everyone, cards, answers, year, new Set(weeks.map((w) => w.id)));
-  const plan = planChanges(signups, planned, tracker, ours);
+  const plan = planChanges(signups, planned, tracker, ours, hold);
   requests.push(...plan.requests);
   const lost = ours && weeks.length ? (parseTracker(tracker.rows, [year]) ?? []).filter((r) => !r.weekIds.length && !r.payment.includes("CANCEL") && r.studentName) : [];
   const notes = [...plan.notes, ...lost.map((r) => `${r.studentName} is on the sign-up tab, but their dates don't match any week on the website. Check that the form's dates and the website's weeks are the same.`), ...unreadable.map((t) => `The "${t}" tab needs its row of headings, with "Student Name" and "Payment Status".`)];
@@ -231,11 +232,29 @@ const labelOf = (w: CampWeekSetting) => weekLabel(w).replace(/,.*$/, "");
 // --- Running it ----------------------------------------------------------
 
 let stripe: Stripe | null = null;
+
+export type StudentWeek = { weekId: string; name: string; emails: string[] };
+/** Long enough to finish paying, or to choose Zelle, after sending the form. */
+const DECIDING_MS = 60 * 60_000;
+const firstSeen = new Map<string, number>();
+/**
+ * Families who chose Zelle go on the sheet when their money comes in. Someone
+ * who only just signed up waits an hour, since they may be about to choose it.
+ */
+export function holdBack(waiting: StudentWeek[], arrived: StudentWeek[]): Hold {
+  return (s, weekId) => {
+    const isIn = (list: StudentWeek[]) => list.some((x) => x.weekId === weekId && x.emails.some((e) => s.emails.includes(e)) && samePerson(x, s));
+    if (isIn(arrived)) return false;
+    const key = `${s.emails[0] ?? ""}|${normalizeChildName(s.name)}|${weekId}`;
+    if (!firstSeen.has(key)) firstSeen.set(key, Date.now());
+    return isIn(waiting) || Date.now() - firstSeen.get(key)! < DECIDING_MS;
+  };
+}
 const status = new Map<number, { at: string | null; problem: string | null; notes: string[] }>();
 let timer: NodeJS.Timeout | null = null;
 let running: Promise<void> | null = null;
 
-async function run() {
+async function run(arrived: StudentWeek[]) {
   if (!stripe) return;
   await freshSettings();
   const years = Object.keys(allFormLinks()).map(Number).filter((y) => link(y)).sort();
@@ -258,12 +277,13 @@ async function run() {
   if (!ready.length) return;
   try {
     // Without what's typed on the week tabs: planChanges reads those itself.
-    const [data, cards, answers] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer())]);
+    const [data, cards, answers, waiting] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer()), zelleWaiting()]);
+    const hold = holdBack(waiting, arrived);
     // Without every sign-up, someone could look unpaid or missing.
     if (!data.sheet.loaded) throw new Error("a tracker sheet couldn't be read");
     for (const year of ready) {
       try {
-        const { changes, notes } = await syncYear(year, data, cards, answers);
+        const { changes, notes } = await syncYear(year, data, cards, answers, false, hold);
         status.set(year, { at: new Date().toISOString(), problem: null, notes });
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }
@@ -273,10 +293,10 @@ async function run() {
   } catch (err) { ready.forEach((year) => failed(year, err)); }
 }
 
-/** One at a time: two at once could both add the same student. */
-export async function updateExpenses(): Promise<void> {
+/** One at a time: two at once could both add the same student. `arrived`: whose money just came in, so they go on now. */
+export async function updateExpenses(arrived: StudentWeek[] = []): Promise<void> {
   while (running) await running;
-  running = run().catch((err) => console.error("[expenses]", err instanceof Error ? err.message : err)).finally(() => { running = null; });
+  running = run(arrived).catch((err) => console.error("[expenses]", err instanceof Error ? err.message : err)).finally(() => { running = null; });
   await running;
 }
 

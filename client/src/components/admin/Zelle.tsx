@@ -208,7 +208,7 @@ export function Zelle({ year }: { year: number }) {
             {data.waiting.length > 0 && (
               <section>
                 <h2 className="text-2xl font-black text-brand">Families who still have to pay</h2>
-                <p className="mt-2">They pressed "Pay with Zelle". When the money comes in, they'll be taken off this list.</p>
+                <p className="mt-2">They pressed "Pay with Zelle". When the money comes in, they'll be taken off this list and added to the expenses sheet.</p>
                 <ul className="mt-4 border-t border-line">
                   {data.waiting.map((w) => (
                     <li key={w.id} className="flex flex-wrap justify-between gap-x-6 border-b border-line py-3">

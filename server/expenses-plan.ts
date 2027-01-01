@@ -346,8 +346,10 @@ export function addPaymentColumn(tab: Tab): SheetRequest[] {
 export type PlannedWeek = { week: CampWeekSetting; view: WeekTab; /** Payments were due before today. */ late: boolean; /** Camp hasn't finished, so new sign-ups are added. */ add: boolean };
 export type Plan = { requests: SheetRequest[]; /** In plain words, for the log and for checking. */ changes: string[]; /** Things a person should look at. */ notes: string[]; owedCents: number };
 
+/** Whether a student who hasn't paid should stay off a week's tab for now. */
+export type Hold = (s: Person, weekId: string) => boolean;
 /** `ours`: 2027 on, where the website keeps the week tabs. In 2026 people did, so it only fills gaps. */
-export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Tab, ours: boolean): Plan {
+export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Tab, ours: boolean, hold: Hold = () => false): Plan {
   const requests: SheetRequest[] = [];
   const changes: string[] = [];
   const notes: string[] = [];
@@ -397,6 +399,8 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
       const tabWeek = rows.has(w.weekId) ? w.weekId : w.cancelled ? undefined : moved.shift();
       if (ours && tabWeek && tabWeek !== w.weekId) notes.push(`${s.name} signed up for ${here.view.tab.title} but is on the ${byId.get(tabWeek)!.view.tab.title} tab, so the website treats them as moved. If they're in both weeks, add them to ${here.view.tab.title} too.`);
       const row = tabWeek ? rows.get(tabWeek) : undefined;
+      // Not on the sheet at all yet, so not in its totals either.
+      if (ours && !row && !w.cancelled && !w.card && w.paid === "none" && hold(s, w.weekId)) continue;
       const { view } = tabWeek ? byId.get(tabWeek)! : here;
       const { col, tab } = view;
       const set = (r: WeekRow, c: number, v: Cell, what: string) => {
