@@ -24,7 +24,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Tag, X, AlertTriangle, MapPin, ShoppingCart, CheckCircle2, Loader2, CreditCard, FileText } from "lucide-react";
+import { ArrowDown, Tag, X, AlertTriangle, MapPin, ShoppingCart, CheckCircle2, Loader2, CreditCard, FileText } from "lucide-react";
 import { useLocation } from '@/contexts/LocationContext';
 import { DEPOSIT_DOLLARS, describeRule, priceCart } from '@shared/promo';
 import { getCampWeekLabel } from '@shared/camp-week-labels';
@@ -174,31 +174,15 @@ export default function Register() {
     return () => clearTimeout(t);
   }, []);
 
-  // Past the banner to the first question, once we know what that is.
-  const arrived = useRef(false);
-  const childKnown = Boolean(pickedCamper);
-  const goToFirstStep = useCallback(() => {
-    const asked = document.getElementById('who')?.offsetParent; // only shown on phones
-    goTo(asked && !childKnown ? 'who' : 'choose-weeks');
-  }, [childKnown]);
-  const ready = WEEKS_ANNOUNCED && Boolean(session) && !familyLoading;
+  // Whether the form is on screen yet; until it is, a big button leads there.
+  const [formInView, setFormInView] = useState(false);
   useEffect(() => {
-    if (!ready || arrived.current) return;
-    const timer = setTimeout(() => {
-      arrived.current = true;
-      // Not for a link to one week, or someone already reading or further along.
-      if (!window.location.hash && window.scrollY < 10 && !document.getElementById('registration-form')) goToFirstStep();
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [ready, goToFirstStep]);
-  // Pressing Register again while already here.
-  useEffect(() => {
-    const again = (e: MouseEvent) => {
-      if (ready && (e.target as Element).closest?.('a[href="/camp-registration"]')) goToFirstStep();
-    };
-    document.addEventListener('click', again);
-    return () => document.removeEventListener('click', again);
-  }, [ready, goToFirstStep]);
+    const form = document.getElementById('registration-form');
+    if (!form) return setFormInView(false);
+    const observer = new IntersectionObserver(([entry]) => setFormInView(entry.isIntersecting), { rootMargin: '0px 0px -45% 0px' });
+    observer.observe(form);
+    return () => observer.disconnect();
+  }, [showForm]);
 
   useEffect(() => {
     setCart(CartManager.getCart());
@@ -312,8 +296,6 @@ export default function Register() {
     setChildName('');
   };
 
-  // To the form if a week is already chosen, otherwise to the weeks.
-  const afterPicking = () => window.setTimeout(() => goTo(CartManager.getCartCount() && document.getElementById('registration-form') ? 'registration-form' : 'choose-weeks'), 200);
   const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: childName.trim() || pickedCamper?.name || '' };
 
   const addWeekToCart = (weekId: string, paymentType: 'full' | 'deposit') => {
@@ -341,9 +323,7 @@ export default function Register() {
       
       setCart(CartManager.getCart());
       window.dispatchEvent(new Event('cartUpdated'));
-      // On to the form, after a moment to see "Added".
       setShowForm(true);
-      goTo('registration-form', 750);
     }
   };
 
@@ -758,19 +738,23 @@ export default function Register() {
 
   const scrollToForm = () => goTo('registration-form');
 
+  const openForm = () => {
+    setShowForm(true);
+    goTo('registration-form', 150);
+  };
+
   // The phone's one button: the form, then contact details if they're missing, then payment.
   const haveContact = Boolean(parentEmail.trim() && childName.trim());
   const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : 'Proceed to Checkout';
   const nextOnPhone = () => {
     setShowMobileCart(false);
-    if (!formSubmitted) {
-      setShowForm(true);
-      goTo('registration-form', 150);
-    } else if (!haveContact) setShowContactModal(true);
+    if (!formSubmitted) openForm();
+    else if (!haveContact) setShowContactModal(true);
     else void proceedToPayment();
   };
 
   const cartItems = CartManager.getCartItems();
+  const showFormButton = WEEKS_ANNOUNCED && cartItems.length > 0 && !formSubmitted && !formInView;
   const cartSubtotal = CartManager.getCartSubtotal();
   const discountAmount = CartManager.getDiscountAmount();
   const cartTotal = CartManager.getCartTotal();
@@ -848,7 +832,7 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen pb-24 lg:pb-0">
+    <div className="min-h-screen pb-24">
       <PageBanner
         eyebrow={`${SEASON} · Lexington`}
         image={bannerImg}
@@ -937,7 +921,7 @@ export default function Register() {
         </Panel>
         
         {/* On a computer this is in the cart, next to the weeks. */}
-        {WEEKS_ANNOUNCED && <div id="who" className="mb-12 w-full max-w-3xl scroll-mt-24 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} onNext={afterPicking} /></div>}
+        {WEEKS_ANNOUNCED && <div id="who" className="mb-12 w-full max-w-3xl scroll-mt-24 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
 
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
@@ -1207,9 +1191,9 @@ export default function Register() {
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <Panel className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto p-6">
+            <Panel className={`sticky top-28 overflow-y-auto p-6 ${showFormButton ? "max-h-[calc(100vh-14rem)]" : "max-h-[calc(100vh-8rem)]"}`}>
               <h3 className="mb-5 text-2xl font-black text-brand">Your Cart</h3>
-              <ChildChooser {...chooser} onNext={afterPicking} className="mb-6 border-t border-line pt-5" />
+              <ChildChooser {...chooser} className="mb-6 border-t border-line pt-5" />
               <div className="mb-6 border-t border-line">
                 {cartItems.length === 0 ? (
                   <p className="pt-5 text-ink/75">No weeks selected</p>
@@ -1305,41 +1289,30 @@ export default function Register() {
                   </p>
                 </div>
                 <div className="space-y-3">
-                  {!showForm ? (
+                  {!formSubmitted ? (
                     <Button
                       className="w-full bg-brand hover:bg-brand-deep text-white border-0 rounded-lg py-3 font-semibold"
-                      onClick={() => {
-                        setShowForm(true);
-                        // Auto scroll to the registration form
-                        goTo('registration-form', 100);
-                      }}
+                      onClick={openForm}
                       disabled={cart.length === 0}
                     >
-                      Registration Form
+                      Fill out form
                     </Button>
                   ) : (
                     <Button
-                      className={`w-full border-0 rounded-lg py-3 font-semibold ${
-                        !formSubmitted 
-                          ? 'bg-slate-500 cursor-not-allowed' 
-                          : (parentEmail.trim() && childName.trim())
-                            ? 'bg-brand hover:bg-brand-deep'
-                            : 'bg-brand hover:bg-brand-deep'
-                      } text-white`}
+                      className="w-full bg-brand hover:bg-brand-deep text-white border-0 rounded-lg py-3 font-semibold"
                       onClick={() => {
                         if (parentEmail.trim() && childName.trim()) {
                           proceedToPayment();
-                        } else if (formSubmitted) {
+                        } else {
                           setShowContactModal(true);
                         }
                       }}
-                      disabled={cart.length === 0 || isLoading || !formSubmitted}
+                      disabled={cart.length === 0 || isLoading}
                       data-testid="button-checkout"
                     >
                       {isLoading ? (
                         <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Processing…</span>
                       ) :
-                       !formSubmitted ? 'Complete Form First' :
                        !parentEmail.trim() || !childName.trim() ? 'Enter Contact Info' :
                        'Proceed to Checkout'}
                     </Button>
@@ -1426,7 +1399,7 @@ export default function Register() {
                 ))}
               </div>
 
-              <ChildChooser {...chooser} onNext={() => { setShowMobileCart(false); afterPicking(); }} />
+              <ChildChooser {...chooser} />
 
               {/* Contact from form - Mobile */}
               {showForm && (
@@ -1532,7 +1505,7 @@ export default function Register() {
       </AnimatePresence>
 
       {/* Phones: the cart and the next step, always in reach */}
-      {cartItems.length > 0 && (
+      {cartItems.length > 0 && !showFormButton && (
         <div className="fixed inset-x-0 bottom-0 z-40 flex gap-3 border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden">
           <button
             type="button"
@@ -1551,6 +1524,40 @@ export default function Register() {
           </Button>
         </div>
       )}
+
+      {/* Once a week is in the cart: the way down to the form, on every screen */}
+      <AnimatePresence>
+      {showFormButton && (
+        <motion.div
+          key="to-form"
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+          className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-white bg-brand text-white shadow-[0_-8px_30px_rgb(0_0_0/0.25)]"
+        >
+          <div className="wrap flex flex-col gap-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3 lg:flex-row lg:items-center lg:justify-between lg:gap-8 lg:py-4">
+            <p className="flex items-center justify-center gap-2.5 font-bold lg:text-xl" role="status">
+              <CheckCircle2 className="h-5 w-5 shrink-0 lg:h-7 lg:w-7" aria-hidden />
+              {cartItems.length} week{cartItems.length === 1 ? '' : 's'} in your cart
+            </p>
+            <div className="flex gap-3 lg:w-[30rem]">
+              <button
+                type="button"
+                onClick={() => setShowMobileCart(true)}
+                aria-label="Open cart"
+                className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border-2 border-white focus-visible:outline-white lg:hidden"
+              >
+                <ShoppingCart size={22} aria-hidden />
+              </button>
+              <button type="button" onClick={openForm} data-testid="button-to-form" className="btn btn-white min-h-14 flex-1 !px-4 !py-3 !text-lg focus-visible:outline-white lg:!text-xl">
+                Next: fill out form <ArrowDown className="h-6 w-6 shrink-0 motion-safe:animate-bounce" strokeWidth={3} aria-hidden />
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
+      </AnimatePresence>
 
       {/* Contact Info Modal - appears after form submission */}
       <AnimatePresence>

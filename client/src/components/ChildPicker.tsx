@@ -27,13 +27,12 @@ type Props = {
   count: ChildCount; onCount: (count: ChildCount) => void;
   /** Children signed up before. With none there's nobody to choose between, so it only asks how many. */
   campers: DashboardCamper[]; picked: PickedChild; onPick: (child: string) => void;
-  /** Pressed, even if already picked. Not for arrow keys, which only move between them. */ onNext: () => void;
   /** Who it's for, once known. */ name: string;
   className?: string;
 };
 
 /** How many children, and which one this is. Each is signed up and paid for in turn. */
-export function ChildChooser({ count, onCount, campers, picked, onPick, onNext, name, className = "" }: Props) {
+export function ChildChooser({ count, onCount, campers, picked, onPick, name, className = "" }: Props) {
   const { total, done } = count;
   const group = useId();
   const step = "grid h-11 w-11 place-items-center text-brand transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:text-ink/30 disabled:hover:bg-transparent";
@@ -59,7 +58,6 @@ export function ChildChooser({ count, onCount, campers, picked, onPick, onNext, 
             {options.map((o) => (
               <label
                 key={o.id}
-                onClick={(e) => { if (e.detail > 0) onNext(); }}
                 className={`flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-brand ${picked === o.id ? "bg-mist" : "hover:bg-mist/60"}`}
               >
                 <input type="radio" name={group} checked={picked === o.id} onChange={() => onPick(o.id)} className="sr-only" />

@@ -172,142 +172,147 @@ export default function Login() {
   const unavailable = !isLoading && !session?.configured;
 
   return (
-    <div className="grid lg:min-h-[calc(100vh-80px)] lg:grid-cols-2">
+    <div className="grid auth-page lg:grid-cols-2">
       <div className="photo hidden lg:block">
         <img src={photo} alt="Campers at The A Cappella Workshop" className="absolute inset-0" />
       </div>
 
-      <div className="flex justify-center px-6 py-10 sm:py-16 lg:items-center lg:px-14">
-        <div className="w-full max-w-md">
-          <h1 className="display text-4xl text-brand">{mode === "forgot" && !session?.user ? "Forgot password or email?" : heading[mode]}</h1>
+      <div className="auth-pane flex justify-center px-6 sm:items-center lg:px-14">
+        <div className={`auth-fit w-full max-w-md ${isEntry && !unavailable ? `auth-entry auth-${mode}` : ""}`}>
+          <div className="auth-top">
+            <h1 className="display auth-title text-brand">{mode === "forgot" && !session?.user ? "Forgot password or email?" : heading[mode]}</h1>
 
-          {session?.preview && (
-            <p className="mt-5 border-l-4 border-brand-second py-1 pl-4">
-              <strong>Preview on this computer.</strong> No emails are sent. Use any email, and <strong>123456</strong> as the code.
-            </p>
-          )}
+            {session?.preview && (
+              <p className="mt-5 border-l-4 border-brand-second py-1 pl-4">
+                <strong>Preview on this computer.</strong> No emails are sent. Use any email, and <strong>123456</strong> as the code.
+              </p>
+            )}
 
-          {unavailable ? (
-            <p className="mt-5 text-lg">
-              Parent accounts aren't available right now. To pay a balance, use the{" "}
-              <a href="/pay-balance" className="link-drawn font-bold text-brand">balance page</a>.
-            </p>
-          ) : (
-            <>
-              {isRegistering && !isCheckout && isEntry && (
-                <p className="mt-4 text-lg">You need an account to sign up for camp. It's also where you'll pay any balance and fill in the camp forms.</p>
-              )}
-              {isCheckout && isEntry && (
-                <p className="mt-4 text-lg">
-                  Your registration details are saved. Next is payment. Your account is where you'll pay the balance and fill in camp forms.
-                </p>
-              )}
-
-              {(isEntry || mode === "code") && session?.google && (
-                <>
-                  <a
-                    href={`/auth/google?next=${encodeURIComponent(next)}`}
-                    className="mt-7 flex min-h-[3.25rem] w-full items-center justify-center gap-3 rounded-lg border-2 border-line bg-white px-4 text-lg font-bold transition-colors hover:border-brand"
-                  >
-                    <FcGoogle size={24} aria-hidden /> Continue with Google
-                  </a>
-                  <p className="mt-6 flex items-center gap-4 text-ink/75 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-                    or use your email
+            {!unavailable && (
+              <>
+                {isRegistering && !isCheckout && isEntry && (
+                  <p className="auth-intro">You need an account to sign up for camp. It's also where you'll pay any balance and fill in the camp forms.</p>
+                )}
+                {isCheckout && isEntry && (
+                  <p className="auth-intro">
+                    Your registration details are saved. Next is payment. Your account is where you'll pay the balance and fill in camp forms.
                   </p>
-                </>
-              )}
+                )}
 
-              {isCode ? (
-                <div className="mt-5 space-y-6">
-                  <p className="text-lg">
-                    {notice || <>We sent a 6-digit code to <strong className="break-words">{email}</strong>.</>}
-                  </p>
-                  <InputOTP
-                    ref={codeInput}
-                    maxLength={6}
-                    value={code}
-                    onChange={setCode}
-                    onComplete={submitCode}
-                    disabled={busy}
-                    autoFocus
-                    aria-label="6-digit code"
-                  >
-                    <InputOTPGroup className="gap-2">
-                      {[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} />)}
-                    </InputOTPGroup>
-                  </InputOTP>
-                  <FormError>{error}</FormError>
-                  <div className="flex flex-wrap items-center gap-x-6 gap-y-3 font-bold text-brand">
-                    <button type="button" onClick={resend} disabled={busy || wait > 0} className="py-2 disabled:text-ink/75">
-                      {wait > 0
-                        ? `Send again in ${wait}s`
-                        : mode === "verify" ? "Resend verification email" : "Send a new code"}
-                    </button>
-                    <button type="button" onClick={() => go(startOver[mode]!)} className="py-2">
-                      Use a different email
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={submit} className="mt-6 space-y-5">
-                  {mode === "code" && <p className="text-lg">Enter your email and we'll send you a 6-digit code. No password needed, even if you've never made an account.</p>}
-                  {mode === "forgot" && <p className="text-lg">Enter your account email and we'll send you a 6-digit code to choose a new password.</p>}
-                  {mode === "signup" && (
-                    <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} required maxLength={120} />
-                  )}
-                  {mode !== "new-password" && (
-                    <Field
-                      label="Email" type="email" name="email" inputMode="email" autoCapitalize="none"
-                      autoComplete="username" value={email} onChange={setEmail} required
-                      hint={mode === "signup" && !isCheckout ? "Already registered a camper? Use the email you paid with." : undefined}
-                    />
-                  )}
-                  {mode !== "forgot" && mode !== "code" && (
-                    <Field
-                      label={mode === "new-password" ? "New password" : "Password"}
-                      type="password" name="password" value={password} onChange={setPassword} required
-                      minLength={mode === "login" ? undefined : 8}
-                      maxLength={mode === "login" ? undefined : 72}
-                      autoComplete={mode === "login" ? "current-password" : "new-password"}
-                      hint={mode === "login" ? undefined : "At least 8 characters"}
-                    />
-                  )}
-                  {mode === "login" && (
-                    <div className="!mt-2 text-center">
-                      <button type="button" className="py-2 text-base font-bold text-brand" onClick={() => go("forgot")}>Forgot password or email?</button>
+                {(isEntry || mode === "code") && session?.google && (
+                  <>
+                    <a
+                      href={`/auth/google?next=${encodeURIComponent(next)}`}
+                      className="auth-google flex w-full items-center justify-center gap-3 rounded-lg border-2 border-line bg-white px-4 text-lg font-bold transition-colors hover:border-brand"
+                    >
+                      <FcGoogle size={24} aria-hidden /> Continue with Google
+                    </a>
+                    <p className="auth-or flex items-center gap-4 text-ink/75 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+                      or use your email
+                    </p>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="auth-main">
+            {unavailable ? (
+              <p className="mt-5 text-lg">
+                Parent accounts aren't available right now. To pay a balance, use the{" "}
+                <a href="/pay-balance" className="link-drawn font-bold text-brand">balance page</a>.
+              </p>
+            ) : (
+              <>
+                {isCode ? (
+                  <div className="mt-5 space-y-6">
+                    <p className="text-lg">
+                      {notice || <>We sent a 6-digit code to <strong className="break-words">{email}</strong>.</>}
+                    </p>
+                    <InputOTP
+                      ref={codeInput}
+                      maxLength={6}
+                      value={code}
+                      onChange={setCode}
+                      onComplete={submitCode}
+                      disabled={busy}
+                      autoFocus
+                      aria-label="6-digit code"
+                    >
+                      <InputOTPGroup className="gap-2">
+                        {[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} />)}
+                      </InputOTPGroup>
+                    </InputOTP>
+                    <FormError>{error}</FormError>
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 font-bold text-brand">
+                      <button type="button" onClick={resend} disabled={busy || wait > 0} className="py-2 disabled:text-ink/75">
+                        {wait > 0
+                          ? `Send again in ${wait}s`
+                          : mode === "verify" ? "Resend verification email" : "Send a new code"}
+                      </button>
+                      <button type="button" onClick={() => go(startOver[mode]!)} className="py-2">
+                        Use a different email
+                      </button>
                     </div>
-                  )}
-                  <FormError>{error}</FormError>
-                  <BrandButton type="submit" className="w-full" disabled={busy}>
-                    {busy ? "One moment…" : { login: "Sign in", signup: "Create account", code: "Send code", forgot: "Send code", "new-password": "Save password" }[mode]}
-                  </BrandButton>
-                </form>
-              )}
+                  </div>
+                ) : (
+                  <form onSubmit={submit} className="auth-form">
+                    {mode === "code" && <p className="text-lg">Enter your email and we'll send you a 6-digit code. No password needed, even if you've never made an account.</p>}
+                    {mode === "forgot" && <p className="text-lg">Enter your account email and we'll send you a 6-digit code to choose a new password.</p>}
+                    {mode === "signup" && (
+                      <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} required maxLength={120} />
+                    )}
+                    {mode !== "new-password" && (
+                      <Field
+                        label="Email" type="email" name="email" inputMode="email" autoCapitalize="none"
+                        autoComplete="username" value={email} onChange={setEmail} required
+                        hint={mode === "signup" && !isCheckout ? "Already registered a camper? Use the email you paid with." : undefined}
+                      />
+                    )}
+                    {mode !== "forgot" && mode !== "code" && (
+                      <Field
+                        label={mode === "new-password" ? "New password" : "Password"}
+                        type="password" name="password" value={password} onChange={setPassword} required
+                        minLength={mode === "login" ? undefined : 8}
+                        maxLength={mode === "login" ? undefined : 72}
+                        autoComplete={mode === "login" ? "current-password" : "new-password"}
+                        hint={mode === "login" ? undefined : "At least 8 characters"}
+                      />
+                    )}
+                    {mode === "login" && (
+                      <div className="auth-forgot text-center">
+                        <button type="button" className="py-1.5 text-base font-bold text-brand" onClick={() => go("forgot")}>Forgot password or email?</button>
+                      </div>
+                    )}
+                    <FormError>{error}</FormError>
+                    <BrandButton type="submit" className="w-full" disabled={busy}>
+                      {busy ? "One moment…" : { login: "Sign in", signup: "Create account", code: "Send code", forgot: "Send code", "new-password": "Save password" }[mode]}
+                    </BrandButton>
+                  </form>
+                )}
 
-              {mode === "login" && isRegistering && (
-                <div className="mt-8 border-t border-line pt-7">
-                  <p className="mb-3 text-center">New here?</p>
-                  <button type="button" onClick={() => go("signup")} className="btn btn-line w-full">Create an account</button>
-                </div>
-              )}
-              {isEntry && !(mode === "login" && isRegistering) && (
-                <p className="mt-6 text-center">
-                  {mode === "login" ? "New here?" : "Already have an account?"}{" "}
-                  <button type="button" className="py-2 font-bold text-brand" onClick={() => go(mode === "login" ? "signup" : "login")}>
-                    {mode === "login" ? "Create an account" : "Sign in"}
-                  </button>
-                </p>
-              )}
-              {/* The less usual ways in are kept off the sign-in screen. */}
-              {(mode === "forgot" || mode === "code") && !session?.user && (
-                <div className="mt-6 flex flex-col items-start gap-1 font-bold text-brand">
-                  <Link href="/find-signup" className="py-2">I forgot which email I used</Link>
-                  {mode === "forgot" && <button type="button" className="py-2" onClick={() => go("code")}>Sign in with a code instead</button>}
-                  <button type="button" className="py-2" onClick={() => go("login")}>Back to sign in</button>
-                </div>
-              )}
-            </>
-          )}
+                {mode === "login" && isRegistering && (
+                  <button type="button" onClick={() => go("signup")} className="btn btn-line auth-switch w-full">New here? Create an account</button>
+                )}
+                {isEntry && !(mode === "login" && isRegistering) && (
+                  <p className="auth-switch text-center">
+                    {mode === "login" ? "New here?" : "Already have an account?"}{" "}
+                    <button type="button" className="py-1.5 font-bold text-brand" onClick={() => go(mode === "login" ? "signup" : "login")}>
+                      {mode === "login" ? "Create an account" : "Sign in"}
+                    </button>
+                  </p>
+                )}
+                {/* The less usual ways in are kept off the sign-in screen. */}
+                {(mode === "forgot" || mode === "code") && !session?.user && (
+                  <div className="mt-6 flex flex-col items-start gap-1 font-bold text-brand">
+                    <Link href="/find-signup" className="py-2">I forgot which email I used</Link>
+                    {mode === "forgot" && <button type="button" className="py-2" onClick={() => go("code")}>Sign in with a code instead</button>}
+                    <button type="button" className="py-2" onClick={() => go("login")}>Back to sign in</button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
