@@ -92,7 +92,7 @@ export default function PayZelle() {
 
         <div className="mt-6 rounded-lg bg-mist px-5 py-4" role="status">
           <p className="text-lg font-black text-brand">Waiting for your payment</p>
-          <p className="mt-1">It usually shows up here about 10 minutes after you send it, and we'll email you. You can close this page and find it again in your account.</p>
+          <p className="mt-1">It usually shows up here a few minutes after you send it, and we'll email you. You can close this page and find it again in your account.</p>
         </div>
         <p className="mt-5 text-ink/75">Sent it a while ago and nothing changed? Write to <a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent(`Zelle payment ${order.code}`)}`} className="link-drawn break-words font-bold text-brand">{CAMP_EMAIL}</a>.</p>
         <nav aria-label="More options" className="mt-5 flex flex-wrap gap-x-8 border-t border-line pt-3 font-bold text-brand">

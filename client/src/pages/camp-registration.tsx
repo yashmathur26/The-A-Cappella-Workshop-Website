@@ -1277,11 +1277,7 @@ export default function Register() {
                   <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="text-sm text-ink/75">{feeNote}</p>
-                <p className="mb-3 text-sm text-ink/75">
-                  {zelle ? 'Paying by check?' : 'Zelle or check?'}{' '}
-                  <a href="mailto:theacappellaworkshop@gmail.com" className="inline-block py-1 font-bold text-brand hover:underline">Email us</a>
-                </p>
+                <p className="mb-3 text-sm text-ink/75">{feeNote}</p>
                 <div className="space-y-3">
                   {/* The bar along the bottom has this button too. */}
                   {hasBar ? null : !formSubmitted ? (

@@ -7,7 +7,7 @@ import { findWeek, settings } from "@shared/site-settings";
 import { forgetEveryone, groupStudents, loadEveryone } from "./admin-data";
 import { getWeekFullPriceCents, normalizeChildName } from "./balance";
 import { sendRawEmail } from "./brevo";
-import { CAMP_EMAIL, escapeHtml, letterPage, list, text } from "./email-layout";
+import { CAMP_EMAIL, escapeHtml, letterPage, link, SITE, text } from "./email-layout";
 import { expensesSoon, sheetsApi, updateExpenses, withSheets } from "./expenses";
 import { addZelle, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
 import { sameParent } from "./families";
@@ -423,14 +423,25 @@ async function finish(claimed: Row, payment: Stored, parts: SheetPart[], by: str
 }
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+/** Written like the reminder emails. */
+export function paidEmail(o: Pick<Order, "childName" | "weeks">, cents: number): { subject: string; html: string } {
+  const labels = o.weeks.map((w) => w.label.replace(/, \d{4}$/, ""));
+  const which = labels.every((l) => /^week \d/i.test(l)) ? labels.join(" and ") : `the ${labels.join(" and ")} week${labels.length > 1 ? "s" : ""}`;
+  const what = o.weeks.every((w) => !w.full) ? "Zelle deposit" : "Zelle payment";
+  return {
+    subject: `We received your payment for ${o.childName}`,
+    html: letterPage(
+      text("Hi,") + text(`We received your ${dollars(cents)} ${what} for ${escapeHtml(o.childName)} for ${escapeHtml(which)}. Thank you!`)
+        + text(`You can see your payments and fill in camp forms ${link("on your account page", `${SITE}/dashboard`)}.`)
+        + text(`If you have any questions, just reply to this email or write to us at ${link(CAMP_EMAIL, `mailto:${CAMP_EMAIL}`)}.`)
+        + text("Best,<br>The A Cappella Workshop"),
+      "You're getting this because you paid for camp with Zelle.",
+    ),
+  };
+}
 async function thankParent(o: Order, cents: number): Promise<void> {
-  const html = letterPage(
-    text("Hi,") + text(`We got your Zelle payment of ${dollars(cents)}. Thank you! It went toward:`)
-      + list(o.weeks.map((w) => escapeHtml(`${w.childName}, ${w.label}${w.full ? "" : " (deposit)"}`)))
-      + text("You can see everything on your account page on our website.") + text("Best,<br>The A Cappella Workshop"),
-    "You're getting this because you chose to pay for camp with Zelle.",
-  );
-  const sent = await sendRawEmail(o.emails[0], `We got your Zelle payment for ${o.childName}`, html, { brevoOnly: true, replyTo: CAMP_EMAIL }).catch(() => false);
+  const { subject, html } = paidEmail(o, cents);
+  const sent = await sendRawEmail(o.emails[0], subject, html, { brevoOnly: true, replyTo: CAMP_EMAIL }).catch(() => false);
   if (!sent) console.error("[zelle] payment recorded, but the parent's email wasn't sent");
 }
 

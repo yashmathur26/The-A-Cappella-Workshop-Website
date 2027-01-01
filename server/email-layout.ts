@@ -1,5 +1,5 @@
 /** The look of code and sign-in emails: logo, plain text, one button, small footer. Tables and inline styles, because Outlook needs them. */
-const SITE = "https://www.theacappellaworkshop.com";
+export const SITE = "https://www.theacappellaworkshop.com";
 export const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
 const FONT = "font-family:Arial,Helvetica,sans-serif";
 

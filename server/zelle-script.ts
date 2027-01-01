@@ -10,12 +10,13 @@ export const zelleScript = (key: string) => `// Tells the website when a Zelle p
 var SITE = '__SITE__';
 var KEY = '${key}';
 
-// Press Run once with "start" chosen. After that it runs by itself every 5 minutes.
+// Press Run once with "start" chosen. After that it runs by itself every minute.
 function start() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   PropertiesService.getScriptProperties().deleteProperty('since');
+  PropertiesService.getScriptProperties().deleteProperty('told');
   check();
-  ScriptApp.newTrigger('check').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('check').timeBased().everyMinutes(1).create();
 }
 
 function check() {
@@ -38,14 +39,19 @@ function check() {
     });
     if (threads.length < 100) break;
   }
-  // Sent even when there's nothing new, so the website knows this is still running.
+  // Google limits how long scripts run each day, so most checks stop here. With nothing new,
+  // the website still hears from this every 5 minutes, so it knows this is running.
+  var last = JSON.parse(saved.getProperty('told') || '{"at":0,"newest":0}');
+  var newest = emails.reduce(function (t, e) { return Math.max(t, e.at); }, 0);
+  if (newest <= last.newest && now - last.at < 4.5 * 60 * 1000) return;
   for (var i = 0; i === 0 || i < emails.length; i += 15) {
     var answer = UrlFetchApp.fetch(SITE + '/api/zelle/emails', {
       method: 'post', contentType: 'application/json', headers: { 'x-zelle-key': KEY },
       payload: JSON.stringify({ emails: emails.slice(i, i + 15) }), muteHttpExceptions: true
     });
-    if (answer.getResponseCode() !== 200) throw new Error('The website did not accept this (' + answer.getResponseCode() + '). It tries again in 5 minutes.');
+    if (answer.getResponseCode() !== 200) throw new Error('The website did not accept this (' + answer.getResponseCode() + '). It tries again in a minute.');
   }
+  saved.setProperty('told', JSON.stringify({ at: now, newest: newest }));
   saved.setProperty('since', String(now - 2 * 24 * 60 * 60 * 1000));
   console.log('Done. Zelle emails passed on: ' + emails.length);
 }

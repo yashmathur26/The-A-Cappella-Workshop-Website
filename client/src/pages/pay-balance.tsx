@@ -723,15 +723,7 @@ export default function PayBalance() {
                       </div>
 
                       <p className="text-ink/70 text-sm">
-                        A 3.6% card processing fee is added at checkout.{" "}
-                        {zelle ? "To pay by check, email" : "To avoid the fee, pay via Zelle or check — email"}{" "}
-                        <a
-                          href="mailto:theacappellaworkshop@gmail.com"
-                          className="text-brand-second underline"
-                        >
-                          theacappellaworkshop@gmail.com
-                        </a>
-                        .
+                        A 3.6% card processing fee is added at checkout.
                       </p>
 
                       <p className="flex items-center justify-center gap-1.5 text-ink/70 text-sm">

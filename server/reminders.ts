@@ -200,7 +200,7 @@ export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; 
       + (items.length === 1 ? ` We're just missing one thing before then: ${items[0]}.` : " We're just missing a few things before then:"))
     + (items.length > 1 ? list(items) : "")
     + text(`You can ${todo} ${link("on your account page", signInLink(siteUrl, r.email))}. ${signInHelp(r.email)}`)
-    + (balanceItems.length ? text("If you've already paid by Zelle or check, you can ignore the balance while we update our records.") : "")
+    + (balanceItems.length ? text("If you've already paid by Zelle, you can ignore the balance while we update our records.") : "")
     + text(`If you have any questions, just reply to this email or write to us at ${link(CAMP_EMAIL, `mailto:${CAMP_EMAIL}`)}.`)
     + text("Best,<br>The A Cappella Workshop");
   const subject = !balanceItems.length ? `${whose} camp form${formItems.length === 1 ? "" : "s"}` : !formItems.length ? `${whose} camp balance` : `A few things left for ${whose} camp`;

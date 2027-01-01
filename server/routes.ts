@@ -719,7 +719,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             currency: 'usd',
             product_data: {
               name: 'Processing Fee (3.6%)',
-              description: 'To avoid this fee, pay via Zelle or check - email theacappellaworkshop@gmail.com',
+              description: 'Only added to card payments',
             },
             unit_amount: processingFee,
           },
@@ -1106,7 +1106,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             currency: "usd",
             product_data: {
               name: "Processing Fee (3.6%)",
-              description: "To avoid this fee, pay via Zelle or check — email theacappellaworkshop@gmail.com",
+              description: "Only added to card payments",
             },
             unit_amount: processingFee,
           },

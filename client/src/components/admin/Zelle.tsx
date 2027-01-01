@@ -168,7 +168,7 @@ function Setup({ data }: { data: AdminZelle }) {
       </section>
       <section>
         <h2 className="text-2xl font-black text-brand">Reading the bank's emails</h2>
-        <p role="status" className="mt-2 font-bold">{late ? `The script hasn't checked in since ${new Date(data.heardAt!).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Run "start" in it again.` : data.heardAt ? "Working. It checks every 5 minutes." : data.payments.length ? "Waiting for the next check, in a few minutes." : "Not set up yet."}</p>
+        <p role="status" className="mt-2 font-bold">{late ? `The script hasn't checked in since ${new Date(data.heardAt!).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Run "start" in it again.` : data.heardAt ? "Working. It checks every minute." : data.payments.length ? "Waiting for the next check, in a few minutes." : "Not set up yet."}</p>
         {data.script ? (
           <ol className="mt-4 list-decimal space-y-2 pl-6">
             <li><button type="button" onClick={() => void copy()} className="font-bold text-brand underline">{copied ? "Copied" : "Copy the script"}</button></li>
