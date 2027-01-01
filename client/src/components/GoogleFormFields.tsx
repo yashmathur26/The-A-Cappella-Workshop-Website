@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { NextBar, nextButton, useReached } from "@/components/NextBar";
 import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { ApiError } from "@/lib/session";
@@ -124,15 +125,24 @@ function Question({ field, value, onChange, error }: {
  * A Google Form's own questions in our design. `known` holds answers we already
  * have: those questions aren't asked, but are still sent.
  */
-export function GoogleFormFields({ view, initial = {}, known = {}, submitLabel, busyLabel, onSubmit, footer }: {
+export function GoogleFormFields({ view, initial = {}, known = {}, submitLabel, busyLabel, onSubmit, footer, bar = true, onBar }: {
   view: FormView; initial?: FormAnswers; known?: FormAnswers; submitLabel: string; busyLabel: string;
   onSubmit: (answers: FormAnswers) => Promise<void>; footer?: (failed: boolean) => React.ReactNode;
+  /** Once everything required is answered, the submit button moves to a bar along the bottom. */ bar?: boolean;
+  onBar?: (showing: boolean) => void;
 }) {
   const [answers, setAnswers] = useState<FormAnswers>(initial);
   const [wrong, setWrong] = useState<{ id: string; message: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
+  const reached = useReached(form);
+  const showBar = bar && reached && !error && !wrong && !checkAnswers(view, { ...answers, ...known });
+  useEffect(() => {
+    onBar?.(showBar);
+    return () => onBar?.(false);
+  }, [showBar, onBar]);
 
   // Take the person to the question that needs fixing.
   useEffect(() => {
@@ -162,7 +172,7 @@ export function GoogleFormFields({ view, initial = {}, known = {}, submitLabel, 
   };
 
   return (
-    <form ref={form} onSubmit={submit} noValidate className="space-y-8">
+    <form ref={form} id={formId} onSubmit={submit} noValidate className="space-y-8">
       {view.fields.filter((f) => !known[f.id]).map((f) =>
         f.kind === "heading" ? (
           <div key={f.id}>
@@ -179,7 +189,10 @@ export function GoogleFormFields({ view, initial = {}, known = {}, submitLabel, 
           />
         ))}
       <FormError>{error}</FormError>
-      <BrandButton type="submit" disabled={busy} className="w-full sm:w-auto">{busy ? busyLabel : submitLabel}</BrandButton>
+      <BrandButton type="submit" disabled={busy} className={`w-full sm:w-auto ${showBar ? "invisible" : ""}`}>{busy ? busyLabel : submitLabel}</BrandButton>
+      <NextBar show={showBar} status="All required questions are done">
+        <button type="submit" form={formId} disabled={busy} className={nextButton} data-testid="button-submit-bar">{busy ? busyLabel : submitLabel}</button>
+      </NextBar>
       {footer?.(Boolean(error))}
     </form>
   );

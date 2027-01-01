@@ -48,22 +48,22 @@ function Week({ week }: { week: DashboardEnrollment }) {
   };
 
   return (
-    <li className="border-t border-white/25 p-6 first:border-t-0 sm:p-8">
+    <li className="border-t border-white/25 p-5 first:border-t-0">
       <h3 className="text-xl font-black">{week.weekLabel}</h3>
       <p>{week.locationName}</p>
       {paid ? (
-        <p className="mt-5 flex items-center gap-2 text-lg font-bold"><Check size={22} strokeWidth={3} aria-hidden /> Paid in full</p>
+        <p className="mt-3 flex items-center gap-2 text-lg font-bold"><Check size={22} strokeWidth={3} aria-hidden /> Paid in full</p>
       ) : (
         <>
-          <p className="mt-6 flex items-baseline gap-2">
-            <span className="text-5xl font-black tabular-nums tracking-tight">{dollars(week.balanceDueCents)}</span>
+          <p className="mt-3 flex items-baseline gap-2">
+            <span className="text-4xl font-black tabular-nums tracking-tight">{dollars(week.balanceDueCents)}</span>
             <span className="text-lg font-bold">due</span>
           </p>
           <p className="mt-1">{dollars(week.paidCents)} deposit paid</p>
-          <button type="button" onClick={pay} disabled={busy} className="btn btn-white mt-6 w-full">
+          <button type="button" onClick={pay} disabled={busy} className="btn btn-white mt-4 w-full">
             {busy ? "Opening checkout…" : isFreeWeek(week.weekId) ? "Pay final balance: $0 test" : "Pay final balance"}
           </button>
-          <p className="mt-3 text-base">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
+          <p className="mt-2 text-base">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
           {error && <p role="alert" className="mt-4 rounded-lg bg-white px-4 py-3 font-bold text-destructive">{error}</p>}
         </>
       )}
@@ -72,7 +72,7 @@ function Week({ week }: { week: DashboardEnrollment }) {
 }
 
 /** One of camp's Google Forms, with whatever it asks today. */
-function CampForm({ form, camper, onSaved }: { form: FormName; camper: DashboardCamper; onSaved: (patch: Partial<DashboardCamper>) => void }) {
+function CampForm({ form, camper, open, onSaved }: { form: FormName; open: boolean; camper: DashboardCamper; onSaved: (patch: Partial<DashboardCamper>) => void }) {
   const url = `/api/forms/${form}?season=${camper.formsSeason}`;
   const { data: view, isError, refetch } = useQuery<FormView>({ queryKey: [url], queryFn: () => api("GET", url), retry: 1, staleTime: 5 * 60_000 });
   const health = form === "health";
@@ -95,6 +95,7 @@ function CampForm({ form, camper, onSaved }: { form: FormName; camper: Dashboard
     <div className="max-w-xl space-y-8 pb-10 pt-2">
       {view.description && <p className="whitespace-pre-line text-lg">{view.description}</p>}
       <GoogleFormFields
+        bar={open && !(health && camper.health)}
         view={view} busyLabel={health ? "Saving…" : "Sending…"}
         initial={health ? saved : theirName} known={health ? theirName : undefined}
         submitLabel={!health ? "Submit questionnaire" : camper.health ? "Save changes" : "Submit health form"}
@@ -117,8 +118,17 @@ function CampForm({ form, camper, onSaved }: { form: FormName; camper: Dashboard
   );
 }
 
-function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }) {
-  const [open, setOpen] = useState<FormName | null>(null);
+function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: FormName[]; goToForms: boolean }) {
+  const [open, setOpen] = useState<FormName | null>(() => (goToForms ? formsLeft(camper, names)[0] ?? null : null));
+  const section = useRef<HTMLElement>(null);
+  // From "Fill out forms" on the thank-you page.
+  useEffect(() => {
+    if (!goToForms) return;
+    const timer = window.setTimeout(() => glideTo(section.current), 350);
+    return () => window.clearTimeout(timer);
+    // Only on arriving.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const rows = useRef<Partial<Record<FormName, HTMLButtonElement | null>>>({});
   const left = formsLeft(camper, names);
   const done = names.length - left.length;
@@ -138,8 +148,8 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
   };
 
   return (
-    <section aria-labelledby={`forms-${camper.id}`}>
-      <div className="flex items-baseline justify-between gap-6 border-b border-line pb-4">
+    <section ref={section} className="scroll-mt-28" aria-labelledby={`forms-${camper.id}`}>
+      <div className="flex items-baseline justify-between gap-6 border-b border-line pb-2.5">
         <h2 id={`forms-${camper.id}`} className="text-2xl font-black text-brand">Camp forms</h2>
         <p aria-live="polite" className="font-bold tabular-nums">{done} of {names.length} completed</p>
       </div>
@@ -154,7 +164,7 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
                 ref={(el) => { rows.current[form] = el; }}
                 type="button" aria-expanded={isOpen} aria-controls={panel}
                 onClick={() => setOpen(isOpen ? null : form)}
-                className="group flex min-h-[5.5rem] w-full items-center gap-4 py-4 text-left"
+                className="group flex min-h-[4.75rem] w-full items-center gap-4 py-2.5 text-left"
               >
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${complete ? "border-brand-third bg-brand-third text-white" : "border-ink/40 group-hover:border-brand"}`} aria-hidden>
                   {complete && <Check size={18} strokeWidth={3.5} />}
@@ -170,7 +180,7 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
               </button>
               <div id={panel} className="fold" data-open={isOpen}>
                 <div className="px-1 sm:pl-12">
-                  <CampForm form={form} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
+                  <CampForm form={form} open={isOpen} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
                 </div>
               </div>
             </li>
@@ -183,7 +193,7 @@ function Forms({ camper, names }: { camper: DashboardCamper; names: FormName[] }
 
 const weekNames = (c: DashboardCamper) => currentWeeks(c).map((w) => w.weekLabel.replace(/, \d{4}$/, "")).join(", ");
 
-function CamperView({ camper, names }: { camper: DashboardCamper; names: FormName[] }) {
+function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; names: FormName[]; goToForms: boolean }) {
   const weeks = currentWeeks(camper);
   const past = camper.enrollments.filter((e) => e.isPast && e.balanceDueCents === 0);
   const hasForms = camper.formsSeason !== null && names.length > 0;
@@ -191,21 +201,21 @@ function CamperView({ camper, names }: { camper: DashboardCamper; names: FormNam
   return (
     <>
       {weeks.length > 0 && (
-        <div className={hasForms ? "grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-16" : "max-w-xl"}>
-          <section aria-label="Weeks and payments" className={hasForms ? "lg:order-2" : ""}>
+        <div className={hasForms ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12" : "max-w-xl"}>
+          <section aria-label="Weeks and payments" className={!hasForms ? "" : amountDue(camper) > 0 ? "lg:order-2" : "order-2"}>
             <div className="lg:sticky lg:top-28">
             <ul className="overflow-hidden rounded-xl bg-brand text-white">
               {weeks.map((w) => <Week key={w.id} week={w} />)}
             </ul>
-            {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-4 inline-block py-2 font-bold text-brand underline">Add a week for {camper.name.split(" ")[0]}</Link>}
+            {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-1 inline-block py-2 font-bold text-brand underline">Add a week for {camper.name.split(" ")[0]}</Link>}
             </div>
           </section>
-          {hasForms && <Forms camper={camper} names={names} />}
+          {hasForms && <Forms camper={camper} names={names} goToForms={goToForms} />}
         </div>
       )}
       {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="btn">Register {camper.name.split(" ")[0]} for camp</Link>}
       {past.length > 0 && (
-        <Disclosure title="Past weeks" className={weeks.length > 0 || WEEKS_ANNOUNCED ? "mt-14" : ""} startOpen={weeks.length === 0}>
+        <Disclosure title="Past weeks" className={weeks.length > 0 || WEEKS_ANNOUNCED ? "mt-7" : ""} startOpen={weeks.length === 0}>
           <ul className="space-y-2 pb-6">
             {past.map((w) => (
               <li key={w.id} className="flex flex-wrap justify-between gap-x-6">
@@ -226,7 +236,7 @@ function Disclosure({ title, className = "", startOpen = false, children }: { ti
   return (
     <section className={`border-t border-line ${className}`}>
       <h2>
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-16 w-full items-center justify-between gap-4 text-left text-lg font-bold text-brand">
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-14 w-full items-center justify-between gap-4 text-left text-lg font-bold text-brand">
           {title}
           <ChevronDown size={22} aria-hidden className={`shrink-0 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
         </button>
@@ -344,6 +354,7 @@ export default function Dashboard() {
   const toAdmin = Boolean(session?.user?.isAdmin) && !parentView;
   useEffect(() => { if (toAdmin) window.location.replace("/admin"); }, [toAdmin]);
 
+  const [wantsForms] = useState(() => new URLSearchParams(window.location.search).has("forms"));
   const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
@@ -363,13 +374,14 @@ export default function Dashboard() {
 
   const campers = data?.campers ?? [];
   const names = data?.formNames ?? [];
-  const camper = campers.find((c) => c.id === picked) ?? campers[0];
+  const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, names).length) : undefined) ?? campers[0];
 
   return (
-    <div className="wrap min-h-[70vh] pb-16 pt-6 lg:pb-24">
+    <div className="wrap min-h-[70vh] pb-10 pt-3 lg:pt-4">
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-1">
         <p className="min-w-0 break-words">{data?.parent.email}</p>
-        <div className="flex gap-6 font-bold text-brand">
+        <div className="flex flex-wrap gap-x-6 font-bold text-brand">
+          {camper && WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="py-2">Register another child</Link>}
           {session?.user?.isAdmin && <Link href="/admin" className="py-2">Admin</Link>}
           <button type="button" onClick={() => void logOut()} className="py-2">Sign out</button>
         </div>
@@ -408,42 +420,41 @@ export default function Dashboard() {
 
       {camper && (
         <>
-          <header className="py-10 lg:py-14">
+          <header className="pb-7 pt-3 lg:pb-8">
             {campers.length === 1 ? (
               <>
-                <h1 className="display break-words text-4xl text-brand sm:text-5xl lg:text-6xl">{camper.name}</h1>
-                <p className="mt-3 text-xl">{summary(camper, names)}</p>
+                <h1 className="display break-words text-3xl text-brand sm:text-4xl">{camper.name}</h1>
+                <p className="mt-1 text-lg">{summary(camper, names)}</p>
               </>
             ) : (
               <>
                 <h1 className="sr-only">Your campers</h1>
-                <div className="flex flex-col gap-x-12 gap-y-3 sm:flex-row sm:flex-wrap">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   {campers.map((c) => {
                     const on = c.id === camper.id;
                     return (
                       <button
                         key={c.id} type="button" aria-pressed={on} onClick={() => setPicked(c.id)}
-                        className={`border-l-4 py-1 pl-4 text-left transition-colors sm:border-b-4 sm:border-l-0 sm:pb-3 sm:pl-0 ${on ? "border-brand text-brand" : "border-transparent text-ink/70 hover:text-brand"}`}
+                        className={`flex min-w-0 flex-col rounded-lg border-2 px-3 py-2.5 text-left transition-colors sm:px-4 ${on ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}
                       >
-                        <span className="display block break-words text-3xl lg:text-4xl">{c.name}</span>
-                        {weekNames(c) && <span className="mt-1 block text-lg text-ink">{weekNames(c)}</span>}
-                        <span className="block text-lg text-ink">{summary(c, names)}</span>
+                        <span className={`block break-words text-lg font-black leading-tight sm:text-xl ${on ? "" : "text-brand"}`}>{c.name}</span>
+                        {weekNames(c) && <span className="mt-0.5 block text-base leading-snug">{weekNames(c)}</span>}
+                        <span className="block text-base leading-snug">{summary(c, names)}</span>
                       </button>
                     );
                   })}
                 </div>
               </>
             )}
-            {WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="btn btn-line mt-8">Register another child</Link>}
           </header>
-          <CamperView key={camper.id} camper={camper} names={names} />
+          <CamperView key={camper.id} camper={camper} names={names} goToForms={wantsForms && !picked} />
         </>
       )}
 
       {data && (
-        <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-14"}>
+        <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-7"}>
           <AccountSection parent={data.parent} google={Boolean(session?.google)} />
-          <p className="border-t border-line pt-6">
+          <p className="border-t border-line pt-4">
             Missing something? You may have paid with a different email. <Link href="/find-signup" className="link-drawn font-bold text-brand">Find my sign-up</Link>, or write to{" "}
             <a href="mailto:theacappellaworkshop@gmail.com" className="link-drawn break-words font-bold text-brand">theacappellaworkshop@gmail.com</a>.
           </p>

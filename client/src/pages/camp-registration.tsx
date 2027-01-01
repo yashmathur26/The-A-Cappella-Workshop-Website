@@ -4,6 +4,7 @@ import { Panel } from '@/components/ui/panel';
 import { PageBanner } from '@/components/PageBanner';
 import bannerImg from '@gallery/home/register.jpg';
 import { InteractiveCard } from '@/components/ui/interactive-card';
+import { NextBar, nextButton } from '@/components/NextBar';
 import { AddToCartButton } from '@/components/ui/add-to-cart-button';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
@@ -176,6 +177,7 @@ export default function Register() {
 
   // Whether the form is on screen yet; until it is, a big button leads there.
   const [formInView, setFormInView] = useState(false);
+  const [submitBar, setSubmitBar] = useState(false);
   useEffect(() => {
     const form = document.getElementById('registration-form');
     if (!form) return setFormInView(false);
@@ -745,7 +747,15 @@ export default function Register() {
   };
 
   const cartItems = CartManager.getCartItems();
+  // One bar at a time along the bottom: to the form, submit it (in the form itself), then pay.
   const showFormButton = WEEKS_ANNOUNCED && cartItems.length > 0 && !formSubmitted && !formInView;
+  const showCheckoutButton = WEEKS_ANNOUNCED && cartItems.length > 0 && formSubmitted;
+  const hasBar = showFormButton || showCheckoutButton || submitBar;
+  const barCart = (
+    <button type="button" onClick={() => setShowMobileCart(true)} aria-label="Open cart" className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border-2 border-white focus-visible:outline-white lg:hidden">
+      <ShoppingCart size={22} aria-hidden />
+    </button>
+  );
   const cartSubtotal = CartManager.getCartSubtotal();
   const discountAmount = CartManager.getDiscountAmount();
   const cartTotal = CartManager.getCartTotal();
@@ -845,7 +855,7 @@ export default function Register() {
   );
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-36 lg:pb-24">
       {/* With weeks open, choosing one is the first thing on the page. */}
       {!WEEKS_ANNOUNCED && <PageBanner
         eyebrow={`${SEASON} · Lexington`}
@@ -1101,11 +1111,6 @@ export default function Register() {
                             </div>
                           ))}
                         </dl>
-                        {cartItems.length > 0 && (
-                          <BrandButton className="mt-8 !hidden w-full lg:!inline-flex" onClick={() => proceedToPayment()} disabled={isLoading} data-testid="button-checkout-form">
-                            {isLoading ? 'Opening checkout…' : 'Proceed to Checkout'}
-                          </BrandButton>
-                        )}
                         <button type="button" onClick={() => setShowContactModal(true)} className="mx-auto mt-2 block px-4 py-2 font-bold text-brand">
                           Edit info
                         </button>
@@ -1126,6 +1131,7 @@ export default function Register() {
                         cart={cart}
                         parent={{ email: session?.user?.email ?? "", name: session?.user?.name ?? "" }}
                         onUseGoogle={showGoogleForm}
+                        onBar={setSubmitBar}
                         onDone={(contact) => {
                           setParentEmail(contact.parentEmail);
                           setChildName(contact.childName);
@@ -1188,7 +1194,7 @@ export default function Register() {
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <Panel className={`sticky top-28 overflow-y-auto p-6 ${showFormButton ? "max-h-[calc(100vh-14rem)]" : "max-h-[calc(100vh-8rem)]"}`}>
+            <Panel className={`sticky top-28 overflow-y-auto p-6 ${hasBar ? "max-h-[calc(100vh-14rem)]" : "max-h-[calc(100vh-8rem)]"}`}>
               <h3 className="mb-5 text-2xl font-black text-brand">Your Cart</h3>
               <ChildChooser {...chooser} className="mb-6 border-t border-line pt-5" />
               <div className="mb-6 border-t border-line">
@@ -1502,7 +1508,7 @@ export default function Register() {
       </AnimatePresence>
 
       {/* Phones: the cart and the next step, always in reach */}
-      {cartItems.length > 0 && !showFormButton && (
+      {cartItems.length > 0 && !hasBar && (
         <div className="fixed inset-x-0 bottom-0 z-40 flex gap-3 border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden">
           <button
             type="button"
@@ -1523,38 +1529,17 @@ export default function Register() {
       )}
 
       {/* Once a week is in the cart: the way down to the form, on every screen */}
-      <AnimatePresence>
-      {showFormButton && (
-        <motion.div
-          key="to-form"
-          initial={{ y: '100%' }}
-          animate={{ y: 0 }}
-          exit={{ y: '100%' }}
-          transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-          className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-white bg-brand text-white shadow-[0_-8px_30px_rgb(0_0_0/0.25)]"
-        >
-          <div className="wrap flex flex-col gap-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3 lg:flex-row lg:items-center lg:justify-between lg:gap-8 lg:py-4">
-            <p className="flex items-center justify-center gap-2.5 font-bold lg:text-xl" role="status">
-              <CheckCircle2 className="h-5 w-5 shrink-0 lg:h-7 lg:w-7" aria-hidden />
-              {cartItems.length} week{cartItems.length === 1 ? '' : 's'} in your cart
-            </p>
-            <div className="flex gap-3 lg:w-[30rem]">
-              <button
-                type="button"
-                onClick={() => setShowMobileCart(true)}
-                aria-label="Open cart"
-                className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border-2 border-white focus-visible:outline-white lg:hidden"
-              >
-                <ShoppingCart size={22} aria-hidden />
-              </button>
-              <button type="button" onClick={openForm} data-testid="button-to-form" className="btn btn-white min-h-14 flex-1 !px-4 !py-3 !text-lg focus-visible:outline-white lg:!text-xl">
-                Next: fill out form <ArrowDown className="h-6 w-6 shrink-0 motion-safe:animate-bounce" strokeWidth={3} aria-hidden />
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      )}
-      </AnimatePresence>
+      <NextBar show={showFormButton} status={`${cartItems.length} week${cartItems.length === 1 ? '' : 's'} in your cart`}>
+        {barCart}
+        <button type="button" onClick={openForm} data-testid="button-to-form" className={nextButton}>
+          Next: fill out form <ArrowDown className="h-6 w-6 shrink-0 motion-safe:animate-bounce" strokeWidth={3} aria-hidden />
+        </button>
+      </NextBar>
+      {/* Once the form is in: on to payment */}
+      <NextBar show={showCheckoutButton} status="Form submitted">
+        {barCart}
+        <button type="button" onClick={nextOnPhone} disabled={isLoading} data-testid="button-checkout-bar" className={nextButton}>{nextLabel}</button>
+      </NextBar>
 
       {/* Contact Info Modal - appears after form submission */}
       <AnimatePresence>

@@ -28,9 +28,9 @@ function fromCart(view: FormView, cart: CartItem[]): FormAnswers {
 }
 
 /** The location's registration Google Form in our design. Falls back to the Google Form itself. */
-export function RegistrationForm({ location, cart, parent, child, onDone, onUseGoogle }: {
+export function RegistrationForm({ location, cart, parent, child, onDone, onUseGoogle, onBar }: {
   location: FormLocation; cart: CartItem[]; parent: { email: string; name: string }; /** A child who has signed up before, to save typing. */ child?: string;
-  onDone: (contact: RegistrationContact) => void; onUseGoogle: () => void;
+  onDone: (contact: RegistrationContact) => void; onUseGoogle: () => void; onBar: (showing: boolean) => void;
 }) {
   const { data: view, isError } = useQuery<FormView>({
     queryKey: [`/api/forms/${location}`], queryFn: () => api("GET", `/api/forms/${location}`), retry: 1, staleTime: 5 * 60_000,
@@ -53,7 +53,7 @@ export function RegistrationForm({ location, cart, parent, child, onDone, onUseG
 
   return (
     <GoogleFormFields
-      view={view} initial={initial} known={known} submitLabel="Submit form" busyLabel="Sending…"
+      view={view} initial={initial} known={known} submitLabel="Submit form" busyLabel="Sending…" onBar={onBar}
       onSubmit={async (answers) => {
         await api("POST", `/api/forms/registration/${location}`, { answers });
         onDone({ parentEmail: first(answers, email.id), childName: first(answers, student.id), parentName: first(answers, parentName?.id) });
