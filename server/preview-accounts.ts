@@ -20,7 +20,7 @@ export const isAccountPreview = () => process.env.NODE_ENV === "development" && 
 const COOKIE = "tacw-preview";
 const CODE = "123456";
 
-type Account = { email: string; name: string; remindersOff?: boolean; password: string | null; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; questionnaireDone: boolean };
+type Account = { email: string; name: string; remindersOff?: boolean; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; questionnaireDone: boolean };
 const accounts = new Map<string, Account>();
 const sessions = new Map<string, string>();
 
@@ -28,7 +28,7 @@ const emailOf = (req: Request) => String(req.body?.email ?? "").trim().toLowerCa
 
 function accountFor(email: string, name = ""): Account {
   let a = accounts.get(email);
-  if (!a) accounts.set(email, (a = { email, name, password: null, confirmed: false, balance: 35000, health: null, questionnaireDone: false }));
+  if (!a) accounts.set(email, (a = { email, name, confirmed: false, balance: 35000, health: null, questionnaireDone: false }));
   return a;
 }
 function signIn(res: Response, account: Account) {
@@ -42,12 +42,10 @@ function current(req: Request): Account | null {
   return accounts.get(sessions.get(id ?? "") ?? "") ?? null;
 }
 
-const needsSetup = (a: Account) => !a.password && !a.google;
-/** Signed in with a finished account, or the response has been sent. */
+/** Signed in, or the response has been sent. */
 function finished(req: Request, res: Response): Account | null {
   const a = current(req);
   if (!a) res.status(401).json({ message: "Please sign in." });
-  else if (needsSetup(a)) res.status(403).json({ code: "SETUP_REQUIRED", message: "Finish your account first." });
   else return a;
   return null;
 }
@@ -106,7 +104,7 @@ export const previewAdmin = (): AdminSource => ({
     next();
   }],
   people: async () => Array.from(accounts.values(), (a) => ({
-    id: a.email, email: a.email, name: a.name, signsInWith: [a.password ? "Email" : "Google"],
+    id: a.email, email: a.email, name: a.name, signsInWith: [a.google ? "Google" : "Email code"],
     joinedAt: "2026-05-01T12:00:00Z", lastSignInAt: a.confirmed ? new Date().toISOString() : null, confirmed: a.confirmed, isAdmin: admins.has(a.email),
   })),
   students: async (_req, _res, _fresh, year) => ({ students: onlySummer(SAMPLE_STUDENTS, year), sheetLoaded: true, checkedAt: new Date().toISOString() }),
@@ -124,44 +122,23 @@ export function registerPreviewAccounts(app: Express) {
 
   app.get("/api/auth/session", (req, res) => {
     const a = current(req);
-    const session: AuthSession = { configured: true, google: true, preview: true, user: a && { email: a.email, name: a.name, isAdmin: admins.has(a.email), needsSetup: needsSetup(a) } };
+    const session: AuthSession = { configured: true, google: true, preview: true, user: a && { email: a.email, name: a.name, isAdmin: admins.has(a.email) } };
     res.set("Cache-Control", "no-store").json(session);
   });
 
   app.post("/api/auth/:action", json, (req, res) => {
     const email = emailOf(req);
-    const password = String(req.body?.password ?? "");
     const bad = (status: number, message: string, code?: string) => res.status(status).json({ message, code });
-    const needsEmail = ["signup", "login", "code", "forgot", "verify"].includes(req.params.action);
+    const needsEmail = ["code", "verify"].includes(req.params.action);
     if (needsEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(400, "Enter a valid email address");
 
     switch (req.params.action) {
-      case "signup":
-        if (password.length < 8) return bad(400, "Use at least 8 characters");
-        accountFor(email, String(req.body.name ?? "").trim());
-        return res.json({ ok: true });
       case "code":
         return res.json({ ok: true });
-      case "login": {
-        const a = accounts.get(email);
-        if (!a?.password || a.password !== password) return bad(401, "That email and password don't match.");
-        signIn(res, a);
-        return res.json({ ok: true });
-      }
-      case "forgot":
-        return res.json({ message: "If an account exists for that email, we've sent reset instructions." });
       case "verify": {
         if (req.body.code !== CODE) return bad(400, "That code is wrong or has expired. Check it, or send a new one.");
         const a = accountFor(email);
-        if (req.body.purpose === "signup") a.password = password;
         signIn(res, a);
-        return res.json({ ok: true, needsSetup: needsSetup(a) });
-      }
-      case "password": {
-        const a = current(req);
-        if (!a) return bad(401, "Please sign in.");
-        if (password.length < 8) return bad(400, "Use at least 8 characters");
-        a.password = password;
         return res.json({ ok: true });
       }
       case "logout":
@@ -175,7 +152,7 @@ export function registerPreviewAccounts(app: Express) {
   app.get("/auth/google", (req, res) => {
     // ?admin=1 signs in as the workshop, to try the admin page.
     const now = current(req);
-    const a = req.query.admin ? accountFor(OWNER_EMAIL, "The A Cappella Workshop") : now && needsSetup(now) ? now : accountFor("google.parent@example.com", "Google Parent");
+    const a = req.query.admin ? accountFor(OWNER_EMAIL, "The A Cappella Workshop") : now ?? accountFor("google.parent@example.com", "Google Parent");
     a.google = true;
     signIn(res, a);
     res.redirect(safeNextPath(req.query.next));
@@ -228,5 +205,5 @@ export function registerPreviewAccounts(app: Express) {
   });
 
   app.get(["/dashboard", "/dashboard/*", "/admin"], (req, res, next) =>
-    current(req) && needsSetup(current(req)!) ? res.redirect("/finish-account") : current(req) ? (req.path === "/admin" && !admins.has(current(req)!.email) ? res.redirect("/dashboard") : next()) : res.redirect(`/login?next=${encodeURIComponent(safeNextPath(req.originalUrl))}`));
+    current(req) ? (req.path === "/admin" && !admins.has(current(req)!.email) ? res.redirect("/dashboard") : next()) : res.redirect(`/login?next=${encodeURIComponent(safeNextPath(req.originalUrl))}`));
 }

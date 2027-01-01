@@ -91,6 +91,8 @@ export const EDITABLE_PAGES: { path: string; name: string }[] = [
   { path: "/staff", name: "Teachers & TAs" },
   { path: "/gallery", name: "Gallery" },
   { path: "/faq", name: "FAQ" },
+  { path: "/privacy", name: "Privacy" },
+  { path: "/terms", name: "Terms" },
   ...(isShown("newton-wellesley") ? [{ path: "/newton", name: "Newton home" }] : []),
   ...(isShown("wayland") ? [{ path: "/wayland", name: "Wayland home" }] : []),
 ];

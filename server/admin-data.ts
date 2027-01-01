@@ -40,7 +40,7 @@ export async function loadPeople(db: SupabaseClient): Promise<AdminPerson[]> {
       const providers: string[] = u.app_metadata?.providers ?? [];
       return {
         id: u.id, email: u.email ?? "", name: p?.full_name ?? "",
-        signsInWith: u.app_metadata?.needs_setup === true && !providers.includes("google") ? ["Nothing yet, they haven't finished their account"] : providers.map((x) => (x === "google" ? "Google" : "Email")),
+        signsInWith: providers.map((x) => (x === "google" ? "Google" : "Email code")),
         joinedAt: u.created_at, lastSignInAt: u.last_sign_in_at ?? null, confirmed: Boolean(u.email_confirmed_at), isAdmin: p?.is_admin === true,
       };
     })

@@ -18,7 +18,8 @@ import Staff from "@/pages/staff";
 import PayBalance from "@/pages/pay-balance";
 import FindSignup from "@/pages/find-signup";
 import PayZelle from "@/pages/pay-zelle";
-import FinishAccount from "@/pages/finish-account";
+import Privacy from "@/pages/privacy";
+import Terms from "@/pages/terms";
 import Status from "@/pages/status";
 import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
@@ -147,7 +148,10 @@ function Router() {
         <Route path="/pay-balance" component={PayBalance} />
         <Route path="/pay-zelle" component={PayZelle} />
         <Route path="/find-signup" component={FindSignup} />
-        <Route path="/finish-account" component={FinishAccount} />
+        {/* Linked from before codes were enough to finish an account. */}
+        <Route path="/finish-account"><Redirect to="/dashboard" replace /></Route>
+        <Route path="/privacy" component={Privacy} />
+        <Route path="/terms" component={Terms} />
         <Route path="/success" component={Status} />
         <Route path="/login" component={FreshLogin} />
         <Route path="/dashboard" component={Dashboard} />

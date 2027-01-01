@@ -66,7 +66,7 @@ export default function Status() {
           <h1 className="display rise mt-3 text-[2rem] text-brand sm:text-4xl lg:text-5xl">Thank you for signing up!</h1>
           <p className="rise mx-auto mt-3 max-w-xl text-lg">Your registration has been successfully completed and your payment has been processed.</p>
 
-          {asGuest && <div className="text-left"><GuestAccount accountPath={FORMS} google={Boolean(session?.google)} preview={session?.preview} /></div>}
+          {asGuest && <div className="text-left"><GuestAccount accountPath={FORMS} preview={session?.preview} /></div>}
 
           {(another || hasAccount) && (
             <section aria-labelledby="next-step" className="rise mt-6 rounded-xl bg-brand p-5 text-white sm:p-8" style={{ ['--d' as string]: 2 }}>

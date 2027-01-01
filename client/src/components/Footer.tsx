@@ -1,3 +1,4 @@
+import { Link } from 'wouter';
 import { Instagram, Linkedin, Facebook } from 'lucide-react';
 import shopLogo from '@assets/Screenshot_2025-12-23_at_10.11.39_PM_1766545901890.png';
 
@@ -26,6 +27,10 @@ export function Footer() {
               </li>
             ))}
           </ul>
+          <nav aria-label="Policies" className="flex gap-5 text-sm">
+            <Link href="/privacy" className="py-2 hover:underline">Privacy</Link>
+            <Link href="/terms" className="py-2 hover:underline">Terms</Link>
+          </nav>
           <p className="text-sm text-white/80">© {new Date().getFullYear()} The A Cappella Workshop</p>
         </div>
       </div>

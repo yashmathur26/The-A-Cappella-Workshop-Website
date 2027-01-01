@@ -314,9 +314,6 @@ function AccountSection({ parent, google }: { parent: DashboardData["parent"]; g
         <Setting title="Email" action={<a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent("Change my account email")}`} className="inline-block py-2">Ask us to change it</a>}>
           {parent.email}
         </Setting>
-        <Setting title="Password" action={<a href="/login?mode=forgot" className="inline-block py-2">Set or change password</a>}>
-          We'll email you a code first.
-        </Setting>
         {(google || parent.google) && (
           <Setting title="Google" action={!parent.google && <a href={`/auth/google?next=${encodeURIComponent("/dashboard?view=parent")}`} className="inline-block py-2">Connect Google</a>}>
             {parent.google ? "Connected. You can sign in with Google." : `Sign in with one click, using the Google account for ${parent.email}.`}
@@ -372,11 +369,6 @@ export default function Dashboard() {
   useEffect(() => {
     if (signedOut) window.location.replace("/login?next=/dashboard");
   }, [signedOut]);
-  const unfinished = error instanceof ApiError && error.code === "SETUP_REQUIRED";
-  useEffect(() => {
-    if (unfinished) window.location.replace("/finish-account");
-  }, [unfinished]);
-
   const campers = data?.campers ?? [];
   const names = data?.formNames ?? [];
   const { data: zelleOrders } = useZelleOrders(undefined, Boolean(data));
@@ -413,9 +405,9 @@ export default function Dashboard() {
       )}
       {session?.preview && <p className="mt-6 rounded-lg bg-mist px-5 py-4">Preview with sample data. Nothing here is charged, emailed or sent to Google.</p>}
 
-      {(isLoading || signedOut || unfinished) && <p role="status" className="py-16 text-lg">Loading your campers…</p>}
+      {(isLoading || signedOut) && <p role="status" className="py-16 text-lg">Loading your campers…</p>}
 
-      {error && !signedOut && !unfinished && (
+      {error && !signedOut && (
         <div className="space-y-5 py-16">
           <FormError>{error.message}</FormError>
           <BrandButton onClick={() => void refetch()}>Try again</BrandButton>

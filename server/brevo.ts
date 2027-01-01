@@ -184,7 +184,7 @@ export async function sendBalanceVerificationCode(
   );
 }
 
-/** For signing in or choosing a new password. Only a code, never a link. */
+/** For signing in. Only a code, never a link. */
 export async function sendSignInCode(email: string, code: string): Promise<boolean> {
   const html = emailPage(
     text("Here's your code for The A Cappella Workshop:")
@@ -193,19 +193,6 @@ export async function sendSignInCode(email: string, code: string): Promise<boole
     { preview: `Your code is ${code}`, why: "You're getting this because someone entered this email on our website." },
   );
   return sendRawEmail(email, `Your A Cappella Workshop code: ${code}`, html);
-}
-
-// Password reset email
-export async function sendPasswordResetEmail(email: string, resetToken: string, resetUrl: string) {
-  return sendBrevoEmail({
-    to: email,
-    templateId: 2, // Reset Password template
-    params: {
-      RESET_URL: resetUrl,
-      RESET_TOKEN: resetToken,
-      EMAIL: email
-    }
-  });
 }
 
 // Registration confirmation email

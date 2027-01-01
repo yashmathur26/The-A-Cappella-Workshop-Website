@@ -128,7 +128,7 @@ const sessionsAwaitingWebhook = new Map<string, number>(); // sessionId -> times
 const adminOnly: RequestHandler = async (req, res, next) => {
   try {
     const parent = await getParent(req, res);
-    if (parent && !parent.needsSetup && (await isAdmin(parent))) return next();
+    if (parent && (await isAdmin(parent))) return next();
   } catch (err) {
     console.error("[admin] could not check access:", err instanceof Error ? err.message : err);
   }

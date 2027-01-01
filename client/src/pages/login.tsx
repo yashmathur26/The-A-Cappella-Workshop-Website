@@ -5,11 +5,9 @@ import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { isRegisterPage, peekResumeDetails } from "@/lib/checkout-resume";
-import { api, ApiError, useSession } from "@/lib/session";
+import { api, useSession } from "@/lib/session";
 import { safeNextPath } from "@shared/safe-redirect";
 import photo from "@gallery/home/m4.jpg";
-
-type Mode = "login" | "signup" | "verify" | "code" | "enter-code" | "forgot" | "reset-code" | "new-password";
 
 const REDIRECT_ERRORS: Record<string, string> = {
   google: "Google sign-in isn't available right now. Use your email instead.",
@@ -25,15 +23,9 @@ export default function Login() {
   const isRegistering = isRegisterPage(next);
   const isCheckout = isRegistering && next.includes("resume=1");
 
-  const [mode, setMode] = useState<Mode>(() => {
-    const wanted = params.get("mode");
-    if (wanted === "new-password" || wanted === "signup" || wanted === "code" || wanted === "forgot") return wanted;
-    return "login";
-  });
-  const [name, setName] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
   const [resumeDetails] = useState(() => (isCheckout ? peekResumeDetails() : null));
   const [email, setEmail] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("email") || resumeDetails?.parentEmail || "");
-  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState(REDIRECT_ERRORS[params.get("error") ?? ""] ?? "");
   const [notice, setNotice] = useState("");
@@ -44,10 +36,7 @@ export default function Login() {
 
   // Already logged in: nothing to do here.
   useEffect(() => {
-    if (!session?.user) return;
-    // Changing the password from the dashboard starts here while logged in.
-    if (mode === "forgot") setEmail(session.user.email);
-    else if (mode !== "new-password") window.location.replace(next);
+    if (session?.user) window.location.replace(next);
     // Only on the first answer; finishing a form navigates by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
@@ -63,8 +52,8 @@ export default function Login() {
     if (error && !busy) codeInput.current?.focus();
   }, [error, busy]);
 
-  const go = (to: Mode) => {
-    setMode(to);
+  const go = (to: typeof step) => {
+    setStep(to);
     setError("");
     setNotice("");
     setCode("");
@@ -84,90 +73,30 @@ export default function Login() {
     }
   };
 
-  const finish = () => window.location.assign(next);
-
-  const signUp = async () => {
-    await api("POST", "/api/auth/signup", { email, password, name: name || undefined });
-    setWait(RESEND_WAIT_S);
-  };
-
-  const sendReset = async () => {
-    const { message } = await api("POST", "/api/auth/forgot", { email });
-    setWait(RESEND_WAIT_S);
-    return message as string;
-  };
-
-  const sendLoginCode = async () => {
+  const sendCode = async () => {
     await api("POST", "/api/auth/code", { email });
     setWait(RESEND_WAIT_S);
   };
 
-  const submitCode = (value: string) =>
-    run(async () => {
-      if (mode === "verify") {
-        await api("POST", "/api/auth/verify", { purpose: "signup", email, code: value, password });
-        finish();
-      } else if (mode === "enter-code") {
-        await api("POST", "/api/auth/verify", { purpose: "login", email, code: value });
-        finish();
-      } else {
-        await api("POST", "/api/auth/verify", { purpose: "recovery", email, code: value });
-        setPassword("");
-        go("new-password");
-      }
-    });
-
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (mode === "login") {
-        try {
-          await api("POST", "/api/auth/login", { email, password });
-          finish();
-        } catch (err) {
-          if (!(err instanceof ApiError) || err.code !== "EMAIL_NOT_CONFIRMED") throw err;
-          setWait(RESEND_WAIT_S);
-          go("verify");
-        }
-      } else if (mode === "signup") {
-        await signUp();
-        go("verify");
-      } else if (mode === "code") {
-        await sendLoginCode();
-        go("enter-code");
-      } else if (mode === "forgot") {
-        const message = await sendReset();
-        go("reset-code");
-        setNotice(message);
-      } else if (mode === "new-password") {
-        await api("POST", "/api/auth/password", { password });
-        finish();
-      }
+      await sendCode();
+      go("code");
     });
   };
+
+  const submitCode = (value: string) =>
+    run(async () => {
+      await api("POST", "/api/auth/verify", { email, code: value });
+      window.location.assign(next);
+    });
 
   const resend = () =>
     run(async () => {
-      if (mode === "verify") await signUp();
-      else if (mode === "enter-code") await sendLoginCode();
-      else await sendReset();
+      await sendCode();
       setNotice("If you don't see a new code in a minute, check your spam folder.");
     });
-
-  const heading: Record<Mode, string> = {
-    login: isRegistering ? "Sign in to register" : "Sign in",
-    signup: "Create your account",
-    verify: "Check your email",
-    code: "Sign in with a code",
-    "enter-code": "Check your email",
-    forgot: "Reset your password",
-    "reset-code": "Check your email",
-    "new-password": "Choose a new password",
-  };
-
-  const isEntry = mode === "login" || mode === "signup";
-  const isCode = mode === "verify" || mode === "enter-code" || mode === "reset-code";
-  const startOver: Partial<Record<Mode, Mode>> = { verify: "signup", "enter-code": "code", "reset-code": "forgot" };
 
   const unavailable = !isLoading && !session?.configured;
 
@@ -178,9 +107,9 @@ export default function Login() {
       </div>
 
       <div className="auth-pane flex justify-center px-6 sm:items-center lg:px-14">
-        <div className={`auth-fit w-full max-w-md ${isEntry && !unavailable ? `auth-entry auth-${mode}` : ""}`}>
+        <div className={`auth-fit w-full max-w-md ${step === "email" && !unavailable ? "auth-entry" : ""}`}>
           <div className="auth-top">
-            <h1 className="display auth-title text-brand">{mode === "forgot" && !session?.user ? "Forgot password or email?" : heading[mode]}</h1>
+            <h1 className="display auth-title text-brand">{step === "code" ? "Check your email" : isRegistering ? "Sign in to register" : "Sign in"}</h1>
 
             {session?.preview && (
               <p className="mt-5 border-l-4 border-brand-second py-1 pl-4">
@@ -190,16 +119,16 @@ export default function Login() {
 
             {!unavailable && (
               <>
-                {isRegistering && !isCheckout && isEntry && (
+                {isRegistering && !isCheckout && step === "email" && (
                   <p className="auth-intro">You need an account to sign up for camp. It's also where you'll pay any balance and fill in the camp forms.</p>
                 )}
-                {isCheckout && isEntry && (
+                {isCheckout && step === "email" && (
                   <p className="auth-intro">
                     Your registration details are saved. Next is payment. Your account is where you'll pay the balance and fill in camp forms.
                   </p>
                 )}
 
-                {(isEntry || mode === "code") && session?.google && (
+                {step === "email" && session?.google && (
                   <>
                     <a
                       href={`/auth/google?next=${encodeURIComponent(next)}`}
@@ -224,7 +153,7 @@ export default function Login() {
               </p>
             ) : (
               <>
-                {isCode ? (
+                {step === "code" ? (
                   <div className="mt-5 space-y-6">
                     <p className="text-lg">
                       {notice || <>We sent a 6-digit code to <strong className="break-words">{email}</strong>.</>}
@@ -246,68 +175,31 @@ export default function Login() {
                     <FormError>{error}</FormError>
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 font-bold text-brand">
                       <button type="button" onClick={resend} disabled={busy || wait > 0} className="py-2 disabled:text-ink/75">
-                        {wait > 0
-                          ? `Send again in ${wait}s`
-                          : mode === "verify" ? "Resend verification email" : "Send a new code"}
+                        {wait > 0 ? `Send again in ${wait}s` : "Send a new code"}
                       </button>
-                      <button type="button" onClick={() => go(startOver[mode]!)} className="py-2">
+                      <button type="button" onClick={() => go("email")} className="py-2">
                         Use a different email
                       </button>
                     </div>
                   </div>
                 ) : (
                   <form onSubmit={submit} className="auth-form">
-                    {mode === "code" && <p className="text-lg">Enter your email and we'll send you a 6-digit code. No password needed, even if you've never made an account.</p>}
-                    {mode === "forgot" && <p className="text-lg">Enter your account email and we'll send you a 6-digit code to choose a new password.</p>}
-                    {mode === "signup" && (
-                      <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} required maxLength={120} />
-                    )}
-                    {mode !== "new-password" && (
-                      <Field
-                        label="Email" type="email" name="email" inputMode="email" autoCapitalize="none"
-                        autoComplete="username" value={email} onChange={setEmail} required
-                        hint={mode === "signup" && !isCheckout ? "Already registered a camper? Use the email you paid with." : undefined}
-                      />
-                    )}
-                    {mode !== "forgot" && mode !== "code" && (
-                      <Field
-                        label={mode === "new-password" ? "New password" : "Password"}
-                        type="password" name="password" value={password} onChange={setPassword} required
-                        minLength={mode === "login" ? undefined : 8}
-                        maxLength={mode === "login" ? undefined : 72}
-                        autoComplete={mode === "login" ? "current-password" : "new-password"}
-                        hint={mode === "login" ? undefined : "At least 8 characters"}
-                      />
-                    )}
-                    {mode === "login" && (
-                      <div className="auth-forgot text-center">
-                        <button type="button" className="py-1.5 text-base font-bold text-brand" onClick={() => go("forgot")}>Forgot password or email?</button>
-                      </div>
-                    )}
+                    <Field
+                      label="Email" type="email" name="email" inputMode="email" autoCapitalize="none"
+                      autoComplete="email" value={email} onChange={setEmail} required
+                      hint={isCheckout ? undefined : "Already registered a camper? Use the email you paid with."}
+                    />
                     <FormError>{error}</FormError>
-                    <BrandButton type="submit" className="w-full" disabled={busy}>
-                      {busy ? "One moment…" : { login: "Sign in", signup: "Create account", code: "Send code", forgot: "Send code", "new-password": "Save password" }[mode]}
-                    </BrandButton>
+                    <BrandButton type="submit" className="w-full" disabled={busy}>{busy ? "One moment…" : "Email me a code"}</BrandButton>
+                    <p className="text-base text-ink/75">No password needed. If you're new, this makes your account.</p>
                   </form>
                 )}
-
-                {mode === "login" && isRegistering && (
-                  <button type="button" onClick={() => go("signup")} className="btn btn-line auth-switch w-full">New here? Create an account</button>
-                )}
-                {isEntry && !(mode === "login" && isRegistering) && (
-                  <p className="auth-switch text-center">
-                    {mode === "login" ? "New here?" : "Already have an account?"}{" "}
-                    <button type="button" className="py-1.5 font-bold text-brand" onClick={() => go(mode === "login" ? "signup" : "login")}>
-                      {mode === "login" ? "Create an account" : "Sign in"}
-                    </button>
-                  </p>
-                )}
-                {/* The less usual ways in are kept off the sign-in screen. */}
-                {(mode === "forgot" || mode === "code") && !session?.user && (
-                  <div className="mt-6 flex flex-col items-start gap-1 font-bold text-brand">
-                    <Link href="/find-signup" className="py-2">I forgot which email I used</Link>
-                    {mode === "forgot" && <button type="button" className="py-2" onClick={() => go("code")}>Sign in with a code instead</button>}
-                    <button type="button" className="py-2" onClick={() => go("login")}>Back to sign in</button>
+                {step === "email" && (
+                  <div className="auth-switch text-base">
+                    <Link href="/find-signup" className="inline-block py-1.5 font-bold text-brand">I forgot which email I used</Link>
+                    <p className="mt-1 text-sm text-ink/75">
+                      By continuing, you agree to our <Link href="/terms" className="underline">Terms</Link> and <Link href="/privacy" className="underline">Privacy Policy</Link>.
+                    </p>
                   </div>
                 )}
               </>

@@ -91,6 +91,5 @@ export type AuthSession = {
   google: boolean;
   /** Localhost without Supabase: sample data only (server/preview-accounts.ts). */
   preview?: boolean;
-  /** `needsSetup`: email confirmed by code, but no password or Google chosen yet. */
-  user: { email: string; name: string | null; isAdmin: boolean; needsSetup: boolean } | null;
+  user: { email: string; name: string | null; isAdmin: boolean } | null;
 };
