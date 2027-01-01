@@ -12,7 +12,7 @@ const dollars = (cents: number) => (cents / 100).toLocaleString("en-US", { style
 const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
 
 /** One thing to put into the bank's app, with a button that copies it. */
-function CopyRow({ step, label, value, copy = value, note, big = false }: { step: number; label: string; value: string; copy?: string; note?: string; big?: boolean }) {
+function CopyRow({ step, label, value, copy = value, after, note, big = false }: { step: number; label: string; value: string; copy?: string; /** Copied too, but shown lighter. */ after?: string; note?: string; big?: boolean }) {
   const [state, setState] = useState<"" | "copied" | "failed">("");
   useEffect(() => {
     if (!state) return;
@@ -25,12 +25,12 @@ function CopyRow({ step, label, value, copy = value, note, big = false }: { step
       <h2 className="text-base text-ink/75">{label}</h2>
       {/* Under the label and button on a phone, so a long email fits on one line. */}
       <div className="order-1 col-span-3 min-w-0 sm:order-none sm:col-span-1 sm:col-start-2 sm:row-start-2">
-        <p className={`select-all font-black text-brand [overflow-wrap:anywhere] ${big ? "text-2xl tracking-wide sm:text-3xl" : value.length > 16 ? "text-[0.9375rem] min-[360px]:text-lg sm:text-2xl" : "text-xl sm:text-2xl"}`}>{value}</p>
+        <p className={`select-all font-black text-brand [overflow-wrap:anywhere] ${big ? "text-2xl tracking-wide sm:text-3xl" : value.length > 16 ? "text-[0.9375rem] min-[360px]:text-lg sm:text-2xl" : "text-xl sm:text-2xl"}`}>{value}{after && <span className="font-normal tracking-normal"> {after}</span>}</p>
         {note && <p className="mt-0.5 text-base text-ink/75">{note}</p>}
       </div>
       <button
         type="button" aria-label={`Copy ${label.toLowerCase()}`}
-        onClick={() => void navigator.clipboard.writeText(copy).then(() => setState("copied"), () => setState("failed"))}
+        onClick={() => void navigator.clipboard.writeText([copy, after].filter(Boolean).join(" ")).then(() => setState("copied"), () => setState("failed"))}
         className="btn btn-line min-w-[5.5rem] sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:min-w-[6.75rem] !px-3 !py-3"
       >
         {state === "copied" ? <><Check size={18} strokeWidth={3} aria-hidden /> Copied</> : <><Copy size={18} aria-hidden className="hidden sm:block" /> Copy</>}
@@ -87,7 +87,7 @@ export default function PayZelle() {
         <ol className="mt-3 border-t border-line">
           <CopyRow step={1} label="Send to" value={order.to.address} note={order.to.name && `It should show up as ${order.to.name}`} />
           <CopyRow step={2} label="Amount" value={dollars(order.cents)} copy={(order.cents / 100).toFixed(2)} note="Please send exactly this much, in one payment" />
-          <CopyRow step={3} label="Note or memo" value={order.code} note="Your family's code. It's always the same" big />
+          <CopyRow step={3} label="Note or memo" value={order.code} after={order.noteName} note={order.noteName ? "Your family's code, then who it's for" : "Your family's code. It's always the same"} big />
         </ol>
 
         <div className="mt-6 rounded-lg bg-mist px-5 py-4" role="status">

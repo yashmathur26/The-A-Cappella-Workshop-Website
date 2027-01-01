@@ -157,8 +157,10 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
   return id;
 }
 
+/** First names for the note, plain enough for any bank. */
+const noteNamesOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.trim().split(/\s+/)[0].replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" ");
 const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
-  id: order.id, code: order.code, to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
+  id: order.id, code: order.code, noteName: noteNamesOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
   weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
 });
 /** Only the family it belongs to can open it. */
@@ -203,11 +205,13 @@ function nameScore(p: Pick<Stored, "payer" | "note">, childName: string, parents
  * More than one only when the same family owes that amount twice: a child named
  * in the note comes first, then whichever they chose first.
  */
-function ordersFor(p: Stored, waiting: Order[]): Order[] {
+function ordersFor(p: Stored, all: Order[], waiting: Order[]): Order[] {
   const exact = waiting.filter((o) => o.cents === p.cents);
   if (waiting.some((o) => hasCode(p, o))) {
     const named = (o: Order) => Math.max(...o.weeks.map((w) => nameScore({ payer: "", note: p.note }, w.childName, [])));
-    return exact.filter((o) => hasCode(p, o)).sort((a, b) => named(b) - named(a) || a.at.localeCompare(b.at));
+    // A note that names one child is never used for another one.
+    const names = all.some((o) => hasCode(p, o) && named(o));
+    return exact.filter((o) => hasCode(p, o) && (!names || named(o))).sort((a, b) => named(b) - named(a) || a.at.localeCompare(b.at));
   }
   const fits = exact.filter((o) => Date.parse(p.sentAt) > Date.parse(o.at) - RECENT_MS)
     .map((o) => ({ o, score: Math.max(...o.weeks.map((w) => nameScore(p, w.childName, o.parents))) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
@@ -221,7 +225,8 @@ export function parentNames(people: { emails: string[]; parents: string[] }[]) {
   return (s: Pick<AdminStudent, "emails">) => s.emails.flatMap((e) => names.get(e) ?? []);
 }
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const wordsOf = (s: string) => normalizeChildName(s).split(" ").filter(Boolean);
+/** Without accents, and with each half of a hyphenated name on its own, since banks often drop those. */
+const wordsOf = (s: string) => normalizeChildName(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\s-]+/).filter(Boolean);
 const owed = (w: AdminWeek) => (w.status === "form_only" ? getWeekFullPriceCents(w.weekId) : w.dueCents);
 const byZelle = (w: AdminWeek) => /zelle/i.test(w.onSheet?.method ?? "");
 
@@ -313,7 +318,7 @@ export async function listZelle(year: number, students: Student[], parentsOf: (s
     if (!isNew) return [{ ...base, status: row.message as "confirmed" | "ignored" }];
     const { sure, ...best } = guessFor(p, students, parentsOf, orders.map((o) => o.order));
     const coded = open.filter((o) => hasCode(p, o.order));
-    const expected = ordersFor(p, open.map((o) => o.order))[0] ?? (!sure && coded.length === 1 ? coded[0].order : undefined);
+    const expected = ordersFor(p, orders.map((o) => o.order), open.map((o) => o.order))[0] ?? (!sure && coded.length === 1 ? coded[0].order : undefined);
     // Their first one was added from its own email, so this is another payment.
     if (orders.some((o) => o.paid && hasCode(p, o.order))) best.already = false;
     // They pressed "Pay with Zelle", so it's known who it's for even when the amount isn't right.
@@ -490,7 +495,7 @@ async function settle(stripe: Stripe | null) {
     if (!everyone.sheet.loaded) throw new Error("the tracker sheet couldn't be opened");
     const students = groupStudents({ people, ...everyone });
     const now = await ordersNow();
-    const expected = ordersFor(p, now.filter((o) => !o.paid).map((o) => o.order));
+    const expected = ordersFor(p, now.map((o) => o.order), now.filter((o) => !o.paid).map((o) => o.order));
     let parts: SheetPart[] = [];
     for (const order of expected) {
       const found = order.weeks.map((w) => ({ w, ...studentFor(order, w, students) }));
