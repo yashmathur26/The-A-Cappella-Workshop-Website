@@ -54,16 +54,6 @@ export default function Home() {
   const faces = teaserFaces();
   const extraFaces = Math.max(0, faces.length - 7);
 
-  const stats = [
-    { value: 'Est. 2015', label: 'A community tradition' },
-    { value: 'Grades 6–9', label: 'Rising students' },
-    {
-      value: WEEKS_ANNOUNCED ? `${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}` : 'Weeks coming soon',
-      label: SEASON,
-    },
-    { value: 'Friday', label: 'Showcase each week' },
-  ];
-
   return (
     <div>
       {/* Hero: full-bleed photo, title label sitting on its lower edge */}
@@ -97,24 +87,8 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="wrap">
-        <dl className="grid grid-cols-2 border-y border-line md:grid-cols-4">
-          {stats.map((st, i) => (
-            <div
-              key={st.label}
-              data-reveal=""
-              style={delay(i)}
-              className="flex flex-col-reverse justify-end py-6 pr-4 md:border-l md:border-line md:px-7 md:first:border-l-0 md:first:pl-0"
-            >
-              <dt className="text-base text-ink/75">{st.label}</dt>
-              <dd className="text-2xl font-black text-brand">{st.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
       {/* About */}
-      <section className="wrap grid items-center gap-10 py-16 lg:grid-cols-2 lg:gap-20 lg:py-24">
+      <section className="wrap grid items-center gap-10 pb-16 pt-6 lg:grid-cols-2 lg:gap-20 lg:pb-24 lg:pt-10">
         <div data-reveal="">
           <Eyebrow>About The 'Shop</Eyebrow>
           <h2 className="display mt-2 text-3xl text-brand lg:text-[2.6rem]">
