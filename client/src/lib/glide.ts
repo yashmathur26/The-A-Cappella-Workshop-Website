@@ -17,7 +17,7 @@ export function glideTo(el: Element | null, block: "start" | "center" = "start")
     return Math.min(Math.max(0, window.scrollY + box.top - gap), document.documentElement.scrollHeight - window.innerHeight);
   };
   const from = window.scrollY;
-  const length = Math.min(2200, 1100 + Math.abs(target() - from) * 0.45);
+  const length = Math.min(3600, 1300 + Math.abs(target() - from) * 1.1);
   const began = performance.now();
   let frame = 0;
   const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;

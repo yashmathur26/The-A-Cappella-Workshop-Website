@@ -10,6 +10,7 @@ import { AnimatedCheck } from '@/components/ui/animated-check';
 import { BrandButton } from '@/components/ui/brand-button';
 import { CartManager, type AppliedCode, type CartItem } from '@/lib/cart';
 import { getWeekStatus } from '@/lib/camp-weeks';
+import { StickyPanel } from '@/components/StickyPanel';
 import { bookedWeeks, ChildChooser, readChildCount, sameName, saveChildCount, type ChildCount, type PickedChild } from '@/components/ChildPicker';
 import { api } from '@/lib/session';
 import type { DashboardData } from '@shared/parent-forms';
@@ -1194,10 +1195,10 @@ export default function Register() {
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <Panel className={`sticky top-28 overflow-y-auto ${hasBar ? "max-h-[calc(100vh-13.75rem)] px-6 py-5" : "max-h-[calc(100vh-8rem)] p-6"}`}>
-              <h3 className={`${hasBar ? "mb-3" : "mb-5"} text-2xl font-black text-brand`}>Your Cart</h3>
-              <ChildChooser {...chooser} className={`border-t border-line ${hasBar ? "mb-4 pt-4" : "mb-6 pt-5"}`} />
-              <div className={`border-t border-line ${hasBar ? "mb-4" : "mb-6"}`}>
+            <StickyPanel room={hasBar ? 108 : 24} className="px-6 py-5">
+              <h3 className="mb-3 text-2xl font-black text-brand">Your Cart</h3>
+              <ChildChooser {...chooser} className="border-t border-line mb-4 pt-4" />
+              <div className="border-t border-line mb-4">
                 {cartItems.length === 0 ? (
                   <p className="pt-5 text-ink/75">No weeks selected</p>
                 ) : (
@@ -1232,7 +1233,7 @@ export default function Register() {
               
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
-                <div className={`space-y-4 ${hasBar ? "mb-4" : "mb-6"}`}>
+                <div className="space-y-4 mb-4">
                   {!formSubmitted ? (
                     <p className="text-ink/75 text-sm">
                       {useGoogleForm ? 'Complete the registration form above. A popup will appear to confirm your info.' : 'Complete the registration form to continue.'}
@@ -1282,8 +1283,8 @@ export default function Register() {
                   <span className="text-ink">Total:</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className={`text-sm text-ink/75 ${hasBar ? "mb-3" : "mb-6"}`}>{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
-                <div className={hasBar ? "mb-2" : "mb-6"}>
+                <p className="text-sm text-ink/75 mb-3">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
+                <div className="mb-3">
                   <p className="text-sm text-ink/75">
                     Want to avoid fees? Pay via Zelle or check — email us at{' '}
                     <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand hover:underline">
@@ -1324,7 +1325,7 @@ export default function Register() {
                   <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>
                 </div>
               </div>
-            </Panel>
+            </StickyPanel>
           </div>
         </div>}
 
