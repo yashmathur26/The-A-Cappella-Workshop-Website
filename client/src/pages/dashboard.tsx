@@ -208,7 +208,6 @@ function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; nam
             <ul>{weeks.map((w) => <Week key={w.id} week={w} />)}</ul>
           </section>
           {hasForms && <Forms camper={camper} names={names} goToForms={goToForms} />}
-          {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-3 inline-block py-2 font-bold text-brand hover:underline">Add a week for {camper.name.split(" ")[0]}</Link>}
         </>
       )}
       {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="btn">Register {camper.name.split(" ")[0]} for camp</Link>}
@@ -380,6 +379,7 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-1">
         <h1 className="display text-3xl text-brand sm:text-4xl">My account</h1>
         <div className="flex flex-wrap gap-x-6 font-bold text-brand">
+          {camper && WEEKS_ANNOUNCED && currentWeeks(camper).length > 0 && <Link href={`/camp-registration?child=${camper.id}`} className="py-2">Add a week for {camper.name.split(" ")[0]}</Link>}
           {camper && WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="py-2">Register another child</Link>}
           {session?.user?.isAdmin && <Link href="/admin" className="py-2">Admin</Link>}
           <button type="button" onClick={() => void logOut()} className="py-2">Sign out</button>
