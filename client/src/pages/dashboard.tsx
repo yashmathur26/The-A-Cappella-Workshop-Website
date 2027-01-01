@@ -8,6 +8,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
 import { CartManager } from "@/lib/cart";
+import { PayChoice, type PayWith } from "@/components/PayChoice";
 import { useZelleOn, useZelleOrders } from "@/lib/zelle";
 import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
@@ -46,12 +47,22 @@ function Week({ week }: { week: DashboardEnrollment }) {
   const paid = week.balanceDueCents === 0;
 
   const zelle = useZelleOn();
+  const [choosing, setChoosing] = useState(false);
+  const [payWith, setPayWith] = useState<PayWith>("card");
+  const choice = useRef<HTMLDivElement>(null);
+  const byZelle = Boolean(zelle) && payWith === "zelle";
+  const free = isFreeWeek(week.weekId);
 
-  const pay = async (payWith?: "zelle") => {
+  // The button they pressed is gone, so move on to the choice that took its place.
+  useEffect(() => {
+    if (choosing) choice.current?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+  }, [choosing]);
+
+  const pay = async () => {
     setBusy(true);
     setError("");
     try {
-      const { url } = await api("POST", "/api/balance-checkout", { itemIds: [week.balanceItemId], payWith });
+      const { url } = await api("POST", "/api/balance-checkout", { itemIds: [week.balanceItemId], payWith: byZelle ? "zelle" : undefined });
       window.location.assign(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't open checkout. Please try again.");
@@ -70,12 +81,25 @@ function Week({ week }: { week: DashboardEnrollment }) {
         {paid ? (
           <p className="font-bold text-brand-third">Paid in full</p>
         ) : (
-          <div className="w-full text-center sm:w-72">
-            <button type="button" onClick={() => void pay()} disabled={busy} className="btn w-full">
-              {busy ? "Opening checkout…" : `Pay ${dollars(week.balanceDueCents)} balance`}
-            </button>
-            <p className="mt-2 text-sm text-ink/75">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
-            {zelle && <button type="button" onClick={() => void pay("zelle")} disabled={busy} className="px-3 py-1.5 text-sm text-ink/75 underline">Can't pay by card? Use Zelle</button>}
+          <div className="w-full sm:w-72">
+            {zelle && choosing ? (
+              <div ref={choice} className="space-y-3">
+                <PayChoice value={payWith} onChange={setPayWith} />
+                <button type="button" onClick={() => void pay()} disabled={busy} className="btn w-full">
+                  {busy ? "One moment…" : byZelle ? "Pay with Zelle" : "Proceed to Checkout"}
+                </button>
+                <p className="text-center text-sm text-ink/75">
+                  {byZelle ? (free ? "Testing: you'll send just $1." : `You'll send ${dollars(week.balanceDueCents)}.`) : free ? FREE_CHECKOUT_NOTE : `${dollars(week.balanceDueCents)} + 3.6% card fee`}
+                </p>
+              </div>
+            ) : (
+              <>
+                <button type="button" onClick={() => (zelle ? setChoosing(true) : void pay())} disabled={busy} className="btn w-full">
+                  {busy ? "Opening checkout…" : `Pay ${dollars(week.balanceDueCents)} balance`}
+                </button>
+                {!zelle && <p className="mt-2 text-center text-sm text-ink/75">{free ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>}
+              </>
+            )}
           </div>
         )}
       </div>
