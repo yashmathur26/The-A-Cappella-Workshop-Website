@@ -863,7 +863,7 @@ export default function Register() {
         imageClassName="object-[50%_34%]"
         title={`Register for ${SEASON}`}
       />}
-      <div className={`wrap pb-20 flex flex-col items-center lg:items-stretch ${WEEKS_ANNOUNCED ? "pt-5 lg:pt-8" : "pt-10 lg:pt-16"}`}>
+      <div className={`wrap lg:pb-6 flex flex-col items-center lg:items-stretch ${WEEKS_ANNOUNCED ? "pt-5 lg:pt-8" : "pt-10 lg:pt-16"}`}>
         {/* Payment Status Messages */}
         {paymentStatus === 'pending' && (
           <Panel className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
@@ -1073,7 +1073,7 @@ export default function Register() {
             {showForm && (
               <motion.section
                 id="registration-form"
-                className="min-h-screen w-full scroll-mt-28"
+                className={`w-full scroll-mt-28 ${formSubmitted ? "" : "min-h-screen"}`}
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
@@ -1194,10 +1194,10 @@ export default function Register() {
 
           {/* Cart Sidebar - Hidden on mobile */}
           <div className="hidden lg:block lg:col-span-1 mt-12 lg:mt-0">
-            <Panel className={`sticky top-28 overflow-y-auto p-6 ${hasBar ? "max-h-[calc(100vh-14rem)]" : "max-h-[calc(100vh-8rem)]"}`}>
-              <h3 className="mb-5 text-2xl font-black text-brand">Your Cart</h3>
-              <ChildChooser {...chooser} className="mb-6 border-t border-line pt-5" />
-              <div className="mb-6 border-t border-line">
+            <Panel className={`sticky top-28 overflow-y-auto ${hasBar ? "max-h-[calc(100vh-13.75rem)] px-6 py-5" : "max-h-[calc(100vh-8rem)] p-6"}`}>
+              <h3 className={`${hasBar ? "mb-3" : "mb-5"} text-2xl font-black text-brand`}>Your Cart</h3>
+              <ChildChooser {...chooser} className={`border-t border-line ${hasBar ? "mb-4 pt-4" : "mb-6 pt-5"}`} />
+              <div className={`border-t border-line ${hasBar ? "mb-4" : "mb-6"}`}>
                 {cartItems.length === 0 ? (
                   <p className="pt-5 text-ink/75">No weeks selected</p>
                 ) : (
@@ -1232,7 +1232,7 @@ export default function Register() {
               
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
-                <div className="mb-6 space-y-4">
+                <div className={`space-y-4 ${hasBar ? "mb-4" : "mb-6"}`}>
                   {!formSubmitted ? (
                     <p className="text-ink/75 text-sm">
                       {useGoogleForm ? 'Complete the registration form above. A popup will appear to confirm your info.' : 'Complete the registration form to continue.'}
@@ -1282,8 +1282,8 @@ export default function Register() {
                   <span className="text-ink">Total:</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="mb-6 text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
-                <div className="mb-6">
+                <p className={`text-sm text-ink/75 ${hasBar ? "mb-3" : "mb-6"}`}>{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
+                <div className={hasBar ? "mb-2" : "mb-6"}>
                   <p className="text-sm text-ink/75">
                     Want to avoid fees? Pay via Zelle or check — email us at{' '}
                     <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand hover:underline">
@@ -1292,7 +1292,8 @@ export default function Register() {
                   </p>
                 </div>
                 <div className="space-y-3">
-                  {!formSubmitted ? (
+                  {/* The bar along the bottom has this button too. */}
+                  {hasBar ? null : !formSubmitted ? (
                     <Button
                       className="w-full bg-brand hover:bg-brand-deep text-white border-0 rounded-lg py-3 font-semibold"
                       onClick={openForm}
@@ -1320,13 +1321,7 @@ export default function Register() {
                        'Proceed to Checkout'}
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    className="w-full bg-mist border-line text-ink hover:bg-mist-deep rounded-lg py-3"
-                    onClick={clearCart}
-                  >
-                    Clear Cart
-                  </Button>
+                  <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>
                 </div>
               </div>
             </Panel>

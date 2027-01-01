@@ -61,8 +61,22 @@ body.location-wayland {
     @apply border-border;
   }
 
+  /* Blue, so pulling past the top or bottom of a page never shows white. */
   html {
     scroll-behavior: smooth;
+    background: rgb(var(--brand));
+  }
+
+  body,
+  [data-location-provider] {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  /* On short pages, sit at the bottom of the window. */
+  .site-footer {
+    position: sticky;
+    top: 100vh;
   }
 
   body {

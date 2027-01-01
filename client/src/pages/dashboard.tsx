@@ -56,28 +56,24 @@ function Week({ week }: { week: DashboardEnrollment }) {
   };
 
   return (
-    <li className="border-b border-line py-5">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+    <li className={`border-b border-line ${paid ? "py-5" : "py-7"}`}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-5">
         <Tick done={paid} />
         <div className="min-w-0 flex-1">
           <h3 className="text-xl font-bold">{week.weekLabel}</h3>
-          <p className="text-ink/75">{week.locationName}</p>
+          <p className="text-base text-ink/75">{week.locationName}{!paid && week.paidCents > 0 && `, ${dollars(week.paidCents)} deposit paid`}</p>
         </div>
         {paid ? (
           <p className="font-bold text-brand-third">Paid in full</p>
         ) : (
-          <>
-            <p className="text-right">
-              <span className="block text-xl font-black tabular-nums text-brand">{dollars(week.balanceDueCents)} due</span>
-              <span className="block text-ink/75">{dollars(week.paidCents)} deposit paid</span>
-            </p>
-            <button type="button" onClick={pay} disabled={busy} className="btn w-full sm:w-auto">
-              {busy ? "Opening checkout…" : isFreeWeek(week.weekId) ? "Pay final balance: $0 test" : "Pay final balance"}
+          <div className="w-full text-center sm:w-72">
+            <button type="button" onClick={pay} disabled={busy} className="btn w-full">
+              {busy ? "Opening checkout…" : `Pay ${dollars(week.balanceDueCents)} balance`}
             </button>
-          </>
+            <p className="mt-2 text-sm text-ink/75">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
+          </div>
         )}
       </div>
-      {!paid && <p className="mt-3 text-base text-ink/75 sm:pl-[3.25rem]">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>}
       {error && <div className="mt-4"><FormError>{error}</FormError></div>}
     </li>
   );

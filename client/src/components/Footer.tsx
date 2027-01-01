@@ -10,7 +10,7 @@ const SOCIALS = [
 
 export function Footer() {
   return (
-    <footer className="bg-brand text-white">
+    <footer className="site-footer bg-brand text-white">
       <div className="wrap flex flex-col items-center gap-5 py-8 text-center md:flex-row md:justify-between md:gap-8 md:text-left">
         <div className="flex flex-col items-center gap-3 md:flex-row md:gap-4">
           <img src={shopLogo} alt="" className="h-12 w-12 rounded-full" />
