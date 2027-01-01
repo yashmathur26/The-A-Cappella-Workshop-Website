@@ -4,7 +4,7 @@ import { DEPOSIT_DOLLARS } from "@shared/promo";
 import type { FormLocation } from "@shared/google-form";
 import { FormError } from "@/components/ui/field";
 import { useSave, useSettings } from "./settings";
-import { inputClass, Load, plural, Row } from "./ui";
+import { inputClass, Load, plural, Row, useAdmin } from "./ui";
 
 const STATUS: Record<CampWeekSetting["status"], string> = { open: "Open for sign-ups", full: "Full", hidden: "Hidden from the website" };
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -19,12 +19,12 @@ function newId(location: FormLocation, start: string, taken: string[]) {
   return id;
 }
 
-function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
-  start?: CampWeekSetting; year: number; weeks: CampWeekSetting[]; busy: boolean; error: string; onSave: (w: CampWeekSetting) => void; onCancel?: () => void;
+function WeekForm({ start, signedUp, year, weeks, busy, error, onSave, onCancel }: {
+  start?: CampWeekSetting; /** Undefined until counted. */ signedUp?: number; year: number; weeks: CampWeekSetting[]; busy: boolean; error: string; onSave: (w: CampWeekSetting) => void; onCancel?: () => void;
 }) {
   const [w, setW] = useState({
     name: start?.name ?? "", location: start?.location ?? ("lexington" as FormLocation), start: start?.start ?? "", end: start?.end ?? "",
-    price: start ? String(start.price) : "", venue: start?.venue ?? "", address: start?.address ?? "", status: start?.status ?? ("open" as const),
+    price: start ? String(start.price) : "", max: start?.max ? String(start.max) : "", venue: start?.venue ?? "", address: start?.address ?? "", status: start?.status ?? ("open" as const),
   });
   const [problem, setProblem] = useState("");
   const set = (change: Partial<typeof w>) => setW({ ...w, ...change });
@@ -38,7 +38,7 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
     }
     if (!w.start || !w.end) return setProblem("Choose the first and last day.");
     if (Number(w.start.slice(0, 4)) !== year || Number(w.end.slice(0, 4)) !== year) return setProblem(`Those dates aren't in ${year}. Choose that summer at the top of the page instead.`);
-    const parsed = campWeekSchema.safeParse({ ...w, name: w.name.trim() || undefined, price: w.price ? Number(w.price) : undefined, id: start?.id ?? newId(w.location, w.start, weeks.map((x) => x.id)) });
+    const parsed = campWeekSchema.safeParse({ ...w, name: w.name.trim() || undefined, price: w.price ? Number(w.price) : undefined, max: w.max.trim() ? Number(w.max) : undefined, id: start?.id ?? newId(w.location, w.start, weeks.map((x) => x.id)) });
     if (!parsed.success) return setProblem(parsed.error.issues[0].message);
     setProblem("");
     onSave(parsed.data);
@@ -64,6 +64,9 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
           <span className="mt-1 block text-base">The deposit is always ${DEPOSIT_DOLLARS}.</span></label>
         <label><span className={label}>Sign-ups</span>
           <select value={w.status} onChange={(e) => set({ status: e.target.value as CampWeekSetting["status"] })} className={inputClass}>{Object.entries(STATUS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label className="sm:col-span-2"><span className={label}>Most sign-ups (optional)</span>
+          <input type="number" inputMode="numeric" min={1} step={1} value={w.max} onChange={(e) => set({ max: e.target.value })} placeholder="No limit" className={inputClass} />
+          <span className="mt-1 block text-base">The week closes by itself when this many students have paid a deposit or in full.{signedUp !== undefined && ` ${plural(signedUp, "student has", "students have")} so far.`} If someone cancels or is refunded, their spot opens up again.</span></label>
         <label><span className={label}>Place</span>
           <input list="camp-places" value={w.venue} onChange={(e) => { const known = places.find(([name]) => name === e.target.value); set({ venue: e.target.value, ...(known && { address: known[1] }) }); }} placeholder="Temple Emunah" className={inputClass} />
           <datalist id="camp-places">{places.map(([name]) => <option key={name} value={name} />)}</datalist></label>
@@ -81,6 +84,7 @@ function WeekForm({ start, year, weeks, busy, error, onSave, onCancel }: {
 
 export function Weeks({ year, onForms }: { year: number; onForms: () => void }) {
   const query = useSettings();
+  const counts = useAdmin<Record<string, number>>("week-counts").data;
   const { save, busy, error, setError } = useSave("camps");
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState("");
@@ -97,11 +101,13 @@ export function Weeks({ year, onForms }: { year: number; onForms: () => void }) 
           return ok;
         };
         const add = async (w: CampWeekSetting) => { if (await send("new", { ...camps, weeks: [...camps.weeks, w] }, `${weekLabel(w)} added.`)) setAdding(false); };
+        const signedUp = (w: CampWeekSetting) => (counts ? counts[w.id] ?? 0 : undefined);
+        const isFull = (w: CampWeekSetting) => w.status === "open" && w.max !== undefined && (signedUp(w) ?? 0) >= w.max;
         const list = (weeks: CampWeekSetting[]) => (
           <ul>
             {[...weeks].sort((a, b) => LOCATIONS.findIndex((l) => l.id === a.location) - LOCATIONS.findIndex((l) => l.id === b.location) || a.start.localeCompare(b.start)).map((w) => (
-              <Row key={w.id} title={weekLabel(w)} sub={SHOWN_LOCATIONS.length > 1 ? `${placeName(w.location)}, ${w.venue}` : w.venue} side={<><strong>${w.price}</strong><br />{w.end < today ? "Finished" : STATUS[w.status]}</>}>
-                <WeekForm year={year} key={JSON.stringify(w)} start={w} weeks={camps.weeks} busy={busy} error={saving === w.id ? error : ""}
+              <Row key={w.id} title={weekLabel(w)} sub={SHOWN_LOCATIONS.length > 1 ? `${placeName(w.location)}, ${w.venue}` : w.venue} side={<><strong>${w.price}</strong><br />{w.end < today ? "Finished" : isFull(w) ? "Full" : STATUS[w.status]}{counts && <><br />{w.max ? `${signedUp(w)} of ${w.max} spots taken` : `${signedUp(w)} signed up`}</>}</>}>
+                <WeekForm year={year} key={JSON.stringify(w)} start={w} signedUp={signedUp(w)} weeks={camps.weeks} busy={busy} error={saving === w.id ? error : ""}
                   onSave={(next) => void send(w.id, { ...camps, weeks: camps.weeks.map((x) => (x.id === w.id ? next : x)) }, `${weekLabel(next)} saved.`)} />
                 <button type="button" disabled={busy} className="mt-4 py-1 font-bold text-destructive underline"
                   onClick={() => window.confirm(`Delete ${weekLabel(w)} in ${placeName(w.location)}?`) && void send(w.id, { ...camps, weeks: camps.weeks.filter((x) => x.id !== w.id) }, `${weekLabel(w)} deleted.`)}>

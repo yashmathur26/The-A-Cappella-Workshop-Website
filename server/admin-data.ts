@@ -140,7 +140,7 @@ function groupSummer({ results, sheet, people }: Everyone): Omit<AdminStudent, "
   // How it says they paid on the week's own tab.
   for (const { tab, emails, studentName, weekIds } of sheet.rows) {
     const week = tab && students.get(idOf(emails[0], studentName))?.weeks.get(weekIds[0]);
-    if (week) Object.assign(week, { onSheet: { status: tab.status, method: tab.method, ...(tab.movedTo && { movedTo: tab.movedTo }) } });
+    if (week) Object.assign(week, { onSheet: { status: tab.status, method: tab.method, ...(tab.movedTo && { movedTo: tab.movedTo, movedToId: tab.movedToId }) } });
   }
   return Array.from(students.values(), (s) => ({ ...s, weeks: Array.from(s.weeks.values()).sort((a, b) => a.weekId.localeCompare(b.weekId)) }))
     .sort((a, b) => a.name.localeCompare(b.name));

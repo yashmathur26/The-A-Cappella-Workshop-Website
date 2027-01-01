@@ -306,7 +306,7 @@ export type SheetRow = {
   /** The summer its sheet is for, when it's only one. */
   season: number | null;
   /** From a week's tab instead of the sign-up tab, with what's typed there. `movedTo`: the tab they're on, when it isn't the week they signed up for. */
-  tab?: { status: string; method: string; netCents: number; movedTo?: string };
+  tab?: { status: string; method: string; netCents: number; movedTo?: string; movedToId?: string };
 };
 
 /** Who signed up whom, from one payment or one row on the sheet. */

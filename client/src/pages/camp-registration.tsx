@@ -26,7 +26,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { ArrowDown, Tag, X, AlertTriangle, MapPin, ShoppingCart, CheckCircle2, Loader2, CreditCard, FileText } from "lucide-react";
+import { ArrowDown, Tag, X, AlertTriangle, MapPin, ShoppingCart, CheckCircle2, Loader2 } from "lucide-react";
 import { useLocation } from '@/contexts/LocationContext';
 import { DEPOSIT_DOLLARS, describeRule, priceCart } from '@shared/promo';
 import { getCampWeekLabel } from '@shared/camp-week-labels';
@@ -833,26 +833,12 @@ export default function Register() {
     );
   }
 
+  const { pricing } = locationData[currentLocation];
   const paymentOptions = (
-    <Panel className="w-full max-w-3xl p-6 sm:p-8 lg:max-w-none">
-      <h2 className="mb-6 text-2xl font-black text-brand">Payment Options</h2>
-      <div className="grid gap-6 text-ink/85 lg:grid-cols-2 lg:gap-12">
-        <div className="flex items-start gap-4">
-          <CreditCard className="w-5 h-5 text-brand shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Pay in Full ({locationData[currentLocation].pricing.fullText}/week)</p>
-            <p className="mt-1 text-base text-ink/75">Complete payment today, with no additional fees or invoices.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-4">
-          <FileText className="w-5 h-5 text-brand-second shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Pay Deposit (${locationData[currentLocation].pricing.deposit}/week)</p>
-            <p className="mt-1 text-base text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {locationData[currentLocation].pricing.restText} prior to the start of the program.</p>
-          </div>
-        </div>
-      </div>
-    </Panel>
+    <ul className="w-full space-y-1 text-sm leading-snug text-ink/75 sm:text-base sm:leading-snug">
+      <li><strong className="text-ink">Pay in Full ({pricing.fullText}/week):</strong> Complete payment today, with no additional fees or invoices.</li>
+      <li><strong className="text-ink">Pay Deposit (${pricing.deposit}/week):</strong> Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {pricing.restText} prior to the start of the program.</li>
+    </ul>
   );
 
   return (
@@ -933,7 +919,8 @@ export default function Register() {
             <section id="choose-weeks" className="w-full scroll-mt-28">
               <h1 className="font-bold leading-snug text-brand-second">Register for {SEASON}</h1>
               <h2 className="display mt-1 text-[1.625rem] text-brand sm:text-3xl lg:text-4xl">Step 1: Choose Your Week(s)</h2>
-              <p className="mb-5 mt-2 text-ink/85 lg:text-lg">Select your preferred weeks and payment option.</p>
+              <p className="mt-2 text-ink/85 lg:text-lg">Select your preferred weeks and payment option.</p>
+              <div className="mb-5 mt-2">{paymentOptions}</div>
               {WEEKS.some((week) => isFreeWeek(week.id)) && <p className="-mt-2 mb-5 rounded-lg bg-mist px-4 py-2 text-base"><strong>Testing:</strong> these prices are only for practice. Checkout is free.</p>}
               {/* On a computer this is in the cart, next to the weeks. */}
               {campers.length > 0 && <div className="mb-5 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
@@ -1067,7 +1054,6 @@ export default function Register() {
                 })}
               </motion.div>
               {campers.length === 0 && <div className="mt-5 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
-              <div className="mt-5">{paymentOptions}</div>
             </section>
 
             {/* Step 2: Registration Form - Only show after weeks are selected */}

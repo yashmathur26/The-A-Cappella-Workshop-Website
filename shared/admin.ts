@@ -19,7 +19,7 @@ export type AdminWeek = {
   /** The tracker sheet says FULL PAID, but only a card deposit is on record. */
   sheetSaysPaid?: boolean;
   /** What the expenses sheet has on this week's tab. `movedTo`: they're on another week's tab. */
-  onSheet?: { status: string; method: string; movedTo?: string };
+  onSheet?: { status: string; method: string; movedTo?: string; movedToId?: string };
   /** Promo code used at checkout. */
   code?: string;
   signedUpAt: string | null;

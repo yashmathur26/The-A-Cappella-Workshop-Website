@@ -16,7 +16,8 @@ import { DEPOSIT_DOLLARS, describeRule, priceCart } from "@shared/promo";
 import { findWeek, isRegistrationOpen, LOCATIONS, weekLabel, weeksFor } from "@shared/site-settings";
 import { isWeekClosed } from "@shared/camp-weeks";
 import { checkCode } from "./promo-codes";
-import { freshSettings, settingsLoaded } from "./site-settings";
+import { freshSettings, maxFor, settingsLoaded } from "./site-settings";
+import { CHECKOUT_MINUTES, startWeekCounts, takeSpots, updateWeekCounts, WeekFull } from "./week-counts";
 import { pool, db } from "./db";
 import { pickResponseRow, resolveSheetColumns } from "./sheet-csv";
 import { computeOutstandingForEmail } from "./balance";
@@ -151,6 +152,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerFormRoutes(app);
   registerFindSignup(app, stripe);
   startFormJobs(stripe);
+  startWeekCounts(stripe);
 
   // Get available weeks
   app.get("/api/weeks", async (req, res) => {
@@ -734,14 +736,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         discountCents: discountCents > 0 && lines.length === 1 && lines[0].paymentType === 'full' ? String(discountCents) : '',
         ...practiceMetadata(weekAmounts, lines.map((line) => line.pretend)),
       };
+      const spots = { weekIds, email: parentEmail, childName };
 
       // Local testing: record the order and skip Stripe altogether.
       if (isFreeCheckout()) {
-        await syncFromCheckout(stripe, saveTestOrder(metadata, weekAmounts));
+        const order = await takeSpots(stripe, spots, async () => saveTestOrder(metadata, weekAmounts));
+        await syncFromCheckout(stripe, order);
+        void updateWeekCounts(stripe);
         return res.json({ url: `${host}/success?ok=1` });
       }
 
-      const session = await stripe.checkout.sessions.create({
+      const payments = stripe;
+      const session = await takeSpots(payments, spots, () => payments.checkout.sessions.create({
+        // A limited week's spot is held while they pay, so not for a whole day.
+        ...(weekIds.some((id) => maxFor(id) !== null) && { expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60 }),
         payment_method_types: ['card'],
         line_items: lineItems,
         mode: 'payment',
@@ -758,10 +766,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
           },
         ],
         metadata,
-      });
+      }));
 
       res.json({ url: session.url });
     } catch (error) {
+      if (error instanceof WeekFull) {
+        const name = weekLabel(findWeek(error.weekId)!);
+        return res.status(400).json({
+          message: error.waiting
+            ? `Someone is paying for the last spot in ${name} right now. Please try again in 30 minutes, or choose another week.`
+            : `${name} is full. Please remove it from your cart.`,
+        });
+      }
       console.error("Error creating checkout session:", error);
       res.status(500).json({ message: "Failed to create checkout session" });
     }

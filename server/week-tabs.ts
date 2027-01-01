@@ -55,7 +55,7 @@ function oneSummer(tabs: TabRow[], everyone: SignupPerson[], year: number): Shee
     return {
       at: -1, emails: p.emails, weekIds: [weekId], studentName: p.name, parentName: p.row.parent, parentEmail: p.row.emails[0] ?? "", studentEmail: "", code: "", notes: "", timestamp: "", season: year,
       payment: p.row.status === "CANCELLED" ? "CANCELLED" : { full: "FULL PAID", deposit: "DEPOSIT PAID", none: "NOT PAID" }[level],
-      tab: { status: p.row.status, method: p.row.method, netCents: Math.round(Number(p.row.net.replace(/[$,\s]/g, "")) * 100) || 0, ...(weekId !== p.weekId && { movedTo: p.title }) },
+      tab: { status: p.row.status, method: p.row.method, netCents: Math.round(Number(p.row.net.replace(/[$,\s]/g, "")) * 100) || 0, ...(weekId !== p.weekId && { movedTo: p.title, movedToId: p.weekId }) },
     };
   });
 }

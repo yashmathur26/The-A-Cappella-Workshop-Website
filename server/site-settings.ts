@@ -39,6 +39,21 @@ let loaded = !hasSupabaseKeys();
 let checkedAt = 0;
 let loading: Promise<void> | null = null;
 
+/** Students with a spot in each week, kept up to date by week-counts.ts. */
+let signups = new Map<string, number>();
+export const maxFor = (weekId: string): number | null => current.camps.weeks.find((w) => w.id === weekId)?.max ?? null;
+export const weeksWithMax = () => current.camps.weeks.filter((w) => w.max !== undefined && w.status === "open");
+
+/** What visitors get: a week with no room left is full, and reopens if somebody drops out. */
+const campsForVisitors = (): CampsSetting => withTestPrices({
+  ...current.camps,
+  weeks: current.camps.weeks.map(({ max, ...w }) => (max !== undefined && w.status === "open" && (signups.get(w.id) ?? 0) >= max ? { ...w, status: "full" as const } : w)),
+});
+export function setSignupCounts(counts: Map<string, number>) {
+  signups = counts;
+  applySettings({ camps: campsForVisitors() });
+}
+
 function use(rows: { key: string; value: unknown; updated_at: string }[]) {
   const next = defaults() as Record<string, unknown>;
   const seen: typeof versions = {};
@@ -54,11 +69,11 @@ function use(rows: { key: string; value: unknown; updated_at: string }[]) {
   }
   current = next as All;
   versions = seen;
-  const { camps, staff, gallery, faq, forms } = current;
+  const { staff, gallery, faq, forms } = current;
   const registration = Object.fromEntries(Object.entries(forms).map(([year, f]) =>
     [year, { lexington: f.lexington, "newton-wellesley": f["newton-wellesley"], wayland: f.wayland }]));
   // Only what the pages use: `current`, which the admin page edits and saves, keeps the real prices.
-  applySettings({ camps: withTestPrices(camps), staff, gallery, faq, forms: registration });
+  applySettings({ camps: campsForVisitors(), staff, gallery, faq, forms: registration });
 }
 
 const memory = new Map<string, { key: string; value: unknown; updated_at: string }>(); // while Supabase isn't connected

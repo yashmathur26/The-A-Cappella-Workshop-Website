@@ -220,6 +220,8 @@ if (stripe) {
             // so an error there can't skip it.
             const { syncFromCheckout } = await import("./parent-sync");
             await syncFromCheckout(stripe, session);
+            const { updateWeekCounts } = await import("./week-counts");
+            void updateWeekCounts(stripe); // closes the week if that was the last spot
             const { expensesSoon } = await import("./expenses");
             expensesSoon();
           }

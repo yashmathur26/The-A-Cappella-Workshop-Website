@@ -17,6 +17,8 @@ import { formProblem } from "./google-forms";
 import { trackerProblem } from "./balance";
 import { expensesSoon, expensesStatus, updateExpenses } from "./expenses";
 import { allFormLinks, freshSettings, isSettingKey, publicSettings, saveSetting, SETTING_SCHEMAS, SettingsConflict, settingsForAdmin } from "./site-settings";
+import { isAccountPreview } from "./preview-accounts";
+import { signupCounts, updateWeekCounts } from "./week-counts";
 import { listProblems, markProblem, recordProblem } from "./site-problems";
 import { dbAsParent, dbAsServer } from "./supabase";
 
@@ -155,6 +157,7 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
     res.json(settingsForAdmin());
   }));
   api.get("/code-uses", route("count how often codes were used", async (_req, res) => res.json(await codeUses(stripe))));
+  api.get("/week-counts", route("count sign-ups", async (_req, res) => res.json(stripe && !isAccountPreview() ? await signupCounts(stripe) : {})));
   api.post("/settings/:key", route("save that", async (req, res) => {
     const { key } = req.params;
     if (!isSettingKey(key)) return res.status(404).json({ message: "There's no setting called that." });
@@ -210,6 +213,7 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
       if (!(err instanceof SettingsConflict)) throw err;
       return res.status(409).json({ message: "Someone else just changed this. Reload the page to see their version, then make your change again." });
     }
+    if (key === "camps") void updateWeekCounts(stripe);
     if (key === "camps" || key === "forms") expensesSoon();
     res.json({ all: settingsForAdmin(), public: publicSettings() });
   }));

@@ -40,6 +40,8 @@ export const campWeekSchema = z.object({
   address: words("The address", 200),
   /** hidden: not on the website, but still on record for anyone who signed up. */
   status: z.enum(["open", "full", "hidden"]),
+  /** The week closes by itself at this many sign-ups. Without it there's no limit. Not sent to visitors. */
+  max: z.number({ message: "Enter a whole number for the most sign-ups" }).int("Enter a whole number for the most sign-ups").min(1, "The most sign-ups must be at least 1").max(1000, "That's too many sign-ups").optional(),
   /** Dates it had before, so older rows on the tracker sheet still match it. Kept by the server. */
   oldDates: z.array(z.object({ start: day, end: day })).max(20).optional(),
   /** What it was called before it had dates. Kept by the server, like oldDates. */

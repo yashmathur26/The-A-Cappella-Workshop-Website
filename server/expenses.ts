@@ -15,6 +15,7 @@ import { changeSheet, listTabs, readTabs, SheetAccessError, sheetsAccount, sprea
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { recordProblem } from "./site-problems";
 import { allFormLinks, freshSettings } from "./site-settings";
+import { updateWeekCounts } from "./week-counts";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
 
 /**
@@ -253,6 +254,7 @@ async function run() {
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }
     }
+    await updateWeekCounts(stripe, true); // payments typed on the sheet take spots too
     forgetEveryone(); // the admin page shows the change straight away
   } catch (err) { ready.forEach((year) => failed(year, err)); }
 }
