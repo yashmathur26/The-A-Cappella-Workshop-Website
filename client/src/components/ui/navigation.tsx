@@ -75,7 +75,7 @@ export function Navigation({ cartCount = 0 }: NavigationProps) {
   ];
 
   return (
-    <nav className="sticky top-0 z-50 bg-brand text-white [&_a:focus-visible]:rounded-md [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-white [&_button:focus-visible]:outline-white">
+    <nav className="site-nav sticky top-0 z-50 bg-brand text-white [&_a:focus-visible]:rounded-md [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-white [&_button:focus-visible]:outline-white">
       <div className="wrap">
         <div className="flex h-[72px] items-center justify-between gap-4 lg:h-20">
           <Link href={getHomeUrl()} className="flex shrink-0 items-center gap-3" onClick={() => setIsMenuOpen(false)}>

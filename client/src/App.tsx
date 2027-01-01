@@ -1,6 +1,6 @@
-import { Redirect, Switch, Route, useLocation } from "wouter";
+import { Redirect, Router as LocationRouter, Switch, Route, useLocation, useSearch } from "wouter";
 import { isShown } from "@shared/site-settings";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -24,6 +24,7 @@ import Dashboard from "@/pages/dashboard";
 import NotFound from "@/pages/not-found";
 import { useEditing } from "@/lib/edit-mode";
 import { useSession } from "@/lib/session";
+import { RegisterGate, usePreloadedSignIn, useSiteLocation } from "@/lib/register-gate";
 import { refresh as refreshEdits } from "@/lib/site-content";
 
 // Only admins ever load these.
@@ -72,7 +73,12 @@ function LocationAwareRegistration({ location: routeLocation }: { location: 'lex
     }
   }, [currentLocation, routeLocation, location]);
   
-  return <CampRegistration />;
+  return <RegisterGate><CampRegistration /></RegisterGate>;
+}
+
+/** Starts over when the address changes, such as pressing Register while on the sign-in page. */
+function FreshLogin() {
+  return <Login key={useSearch()} />;
 }
 
 function Router() {
@@ -84,10 +90,11 @@ function Router() {
   useVisitTracker();
   
   // Start each page at the top (registration handles its own #week links)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
-    refreshEdits();
   }, [location]);
+  useEffect(() => { refreshEdits(); }, [location]);
+  usePreloadedSignIn();
 
   // Show footer on all pages except registration, pay-balance and login
   const showFooter = !location.startsWith('/camp-registration') && 
@@ -128,13 +135,13 @@ function Router() {
         <Route path="/gallery" component={Gallery} />
         <Route path="/staff" component={Staff} />
         <Route path="/teachers" component={Staff} />
-        <Route path="/camp-registration" component={CampRegistration} />
-        <Route path="/register" component={CampRegistration} />
+        <Route path="/camp-registration"><RegisterGate><CampRegistration /></RegisterGate></Route>
+        <Route path="/register"><RegisterGate><CampRegistration /></RegisterGate></Route>
         <Route path="/pay-balance" component={PayBalance} />
         <Route path="/find-signup" component={FindSignup} />
         <Route path="/finish-account" component={FinishAccount} />
         <Route path="/success" component={Status} />
-        <Route path="/login" component={Login} />
+        <Route path="/login" component={FreshLogin} />
         <Route path="/dashboard" component={Dashboard} />
         <Route path="/admin"><Suspense fallback={<div className="min-h-[70vh]" />}><Admin /></Suspense></Route>
         <Route component={NotFound} />
@@ -158,7 +165,7 @@ function App() {
       <LocationProvider>
         <TooltipProvider>
           <Toaster />
-          <Router />
+          <LocationRouter hook={useSiteLocation}><Router /></LocationRouter>
         </TooltipProvider>
       </LocationProvider>
     </QueryClientProvider>

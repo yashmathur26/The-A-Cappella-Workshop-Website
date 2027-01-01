@@ -634,15 +634,6 @@ export default function Register() {
     }
   };
 
-  // Registering starts with signing in or making an account.
-  // While weeks are unannounced the page is only information, so it stays open.
-  useEffect(() => {
-    if (!session?.configured || session.user) return;
-    if (!WEEKS_ANNOUNCED && !session.preview) return;
-    const here = window.location.pathname + window.location.search + window.location.hash;
-    window.location.replace(`/login?next=${encodeURIComponent(here)}`);
-  }, [session]);
-
   // Back from logging in: restore the details and carry on to payment.
   useEffect(() => {
     const details = takeResumeDetails();
@@ -831,15 +822,38 @@ export default function Register() {
     );
   }
 
+  const paymentOptions = (
+    <Panel className="w-full max-w-3xl p-6 sm:p-8 lg:max-w-none">
+      <h2 className="mb-6 text-2xl font-black text-brand">Payment Options</h2>
+      <div className="grid gap-6 text-ink/85 lg:grid-cols-2 lg:gap-12">
+        <div className="flex items-start gap-4">
+          <CreditCard className="w-5 h-5 text-brand shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Pay in Full ({locationData[currentLocation].pricing.fullText}/week)</p>
+            <p className="mt-1 text-base text-ink/75">Complete payment today, with no additional fees or invoices.</p>
+          </div>
+        </div>
+        <div className="flex items-start gap-4">
+          <FileText className="w-5 h-5 text-brand-second shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Pay Deposit (${locationData[currentLocation].pricing.deposit}/week)</p>
+            <p className="mt-1 text-base text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {locationData[currentLocation].pricing.restText} prior to the start of the program.</p>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+
   return (
     <div className="min-h-screen pb-24">
-      <PageBanner
+      {/* With weeks open, choosing one is the first thing on the page. */}
+      {!WEEKS_ANNOUNCED && <PageBanner
         eyebrow={`${SEASON} · Lexington`}
         image={bannerImg}
         imageClassName="object-[50%_34%]"
         title={`Register for ${SEASON}`}
-      />
-      <div className="wrap pb-20 pt-10 lg:pt-16 flex flex-col items-center lg:items-stretch">
+      />}
+      <div className={`wrap pb-20 flex flex-col items-center lg:items-stretch ${WEEKS_ANNOUNCED ? "pt-5 lg:pt-8" : "pt-10 lg:pt-16"}`}>
         {/* Payment Status Messages */}
         {paymentStatus === 'pending' && (
           <Panel className="p-6 mb-8 w-full max-w-3xl lg:max-w-none">
@@ -899,40 +913,21 @@ export default function Register() {
           </div>
         )}
 
-        {/* Payment Options Explanation */}
-        <Panel className="mb-14 w-full max-w-3xl p-6 sm:p-8 lg:mb-20 lg:max-w-none">
-          <h2 className="mb-6 text-2xl font-black text-brand">Payment Options</h2>
-          <div className="grid gap-6 text-ink/85 lg:grid-cols-2 lg:gap-12">
-            <div className="flex items-start gap-4">
-              <CreditCard className="w-5 h-5 text-brand shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Pay in Full ({locationData[currentLocation].pricing.fullText}/week)</p>
-                <p className="mt-1 text-base text-ink/75">Complete payment today, with no additional fees or invoices.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-4">
-              <FileText className="w-5 h-5 text-brand-second shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Pay Deposit (${locationData[currentLocation].pricing.deposit}/week)</p>
-                <p className="mt-1 text-base text-ink/75">Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {locationData[currentLocation].pricing.restText} prior to the start of the program.</p>
-              </div>
-            </div>
-          </div>
-        </Panel>
-        
-        {/* On a computer this is in the cart, next to the weeks. */}
-        {WEEKS_ANNOUNCED && <div id="who" className="mb-12 w-full max-w-3xl scroll-mt-24 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
+        {!WEEKS_ANNOUNCED && paymentOptions}
 
         {WEEKS_ANNOUNCED && <div className="w-full max-w-3xl lg:max-w-none lg:grid lg:grid-cols-3 lg:gap-8 xl:gap-12">
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-14 lg:space-y-20 w-full">
             {/* Step 1: Choose Weeks */}
             <section id="choose-weeks" className="w-full scroll-mt-28">
-              <h2 className="display text-2xl lg:text-3xl mb-2 text-brand">Step 1: Choose Your Week(s)</h2>
-              <p className="text-ink/85 mb-8 text-lg">Select your preferred weeks and payment option.</p>
-              {WEEKS.some((week) => isFreeWeek(week.id)) && <p className="-mt-4 mb-8 rounded-lg bg-mist px-4 py-3 text-base"><strong>Testing:</strong> these prices are only for practice. Checkout is free.</p>}
+              <h1 className="font-bold leading-snug text-brand-second">Register for {SEASON}</h1>
+              <h2 className="display mt-1 text-[1.625rem] text-brand sm:text-3xl lg:text-4xl">Step 1: Choose Your Week(s)</h2>
+              <p className="mb-5 mt-2 text-ink/85 lg:text-lg">Select your preferred weeks and payment option.</p>
+              {WEEKS.some((week) => isFreeWeek(week.id)) && <p className="-mt-2 mb-5 rounded-lg bg-mist px-4 py-2 text-base"><strong>Testing:</strong> these prices are only for practice. Checkout is free.</p>}
+              {/* On a computer this is in the cart, next to the weeks. */}
+              {campers.length > 0 && <div className="mb-5 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
               <motion.div
-                className="grid gap-6 w-full"
+                className="grid gap-4 w-full lg:gap-5"
                 variants={staggerList}
                 initial="hidden"
                 animate="show"
@@ -947,11 +942,11 @@ export default function Register() {
                   <div key={week.id} id={`week-${week.id}`} className="min-w-0 scroll-mt-28">
                   <InteractiveCard variants={riseItem}>
                   <Panel
-                    className={`p-6 sm:p-8 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} `}
+                    className={`p-4 sm:p-5 week-card ${CartManager.isInCart(week.id) ? 'selected' : ''} `}
                     aria-disabled={isClosed || undefined}
                   >
-                    <div className="mb-6">
-                      <div>
+                    <div className="mb-3.5">
+                      <div className="sm:flex sm:items-baseline sm:justify-between sm:gap-6">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <h3 className={`text-xl font-bold ${isClosed ? 'text-ink/75' : 'text-brand'}`}>{week.name ?? <>Week {number}: <span className="font-normal">{week.label}</span></>}</h3>
                           {isClosed && (
@@ -965,7 +960,7 @@ export default function Register() {
                             </span>
                           )}
                         </div>
-                          <div className="mt-2">
+                          <div className="mt-1 min-w-0 sm:mt-0">
                             <span className="flex items-start gap-2 text-base text-ink/75">
                               <MapPin className="mt-1 h-4 w-4 shrink-0" />
                               {week.venue === week.address ? `Location: ${week.venue.toLowerCase()}` : `${week.venue} - ${week.address}`}
@@ -1006,13 +1001,13 @@ export default function Register() {
                         </p>
                       </div>
                     ) : (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div className="bg-mist rounded-lg p-5 sm:p-6">
-                        <div className="mb-1 flex items-baseline justify-between">
+                    <div className={`grid gap-3 sm:gap-4 ${week.price > 0 ? "grid-cols-2" : "sm:grid-cols-2"}`}>
+                      <div className="flex flex-col rounded-lg bg-mist p-3 sm:p-4">
+                        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between">
                           <span className="font-semibold text-ink">{week.price === 0 ? 'Free' : 'Full Payment'}</span>
                           <span className="text-2xl font-bold text-ink">${week.price}</span>
                         </div>
-                        <p className="text-base text-ink/75 mb-5">{week.price === 0 ? 'Nothing to pay today' : 'Pay today, no additional fees'}</p>
+                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">{week.price === 0 ? 'Nothing to pay today' : 'Pay today, no additional fees'}</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           onClick={() => {
@@ -1030,12 +1025,12 @@ export default function Register() {
                         />
                       </div>
                       
-                      {week.price > 0 && <div className="bg-mist rounded-lg p-5 sm:p-6">
-                        <div className="mb-1 flex items-baseline justify-between">
+                      {week.price > 0 && <div className="flex flex-col rounded-lg bg-mist p-3 sm:p-4">
+                        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between">
                           <span className="font-semibold text-ink">Deposit</span>
                           <span className="text-2xl font-bold text-ink">${DEPOSIT_DOLLARS}</span>
                         </div>
-                        <p className="text-base text-ink/75 mb-5">${week.price - DEPOSIT_DOLLARS} remaining via invoice</p>
+                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">${week.price - DEPOSIT_DOLLARS} remaining via invoice</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
                           onClick={() => {
@@ -1060,6 +1055,8 @@ export default function Register() {
                   );
                 })}
               </motion.div>
+              {campers.length === 0 && <div className="mt-5 rounded-lg border border-line p-4 sm:p-5 lg:hidden"><ChildChooser {...chooser} /></div>}
+              <div className="mt-5">{paymentOptions}</div>
             </section>
 
             {/* Step 2: Registration Form - Only show after weeks are selected */}
