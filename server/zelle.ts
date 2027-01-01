@@ -1,0 +1,555 @@
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
+import express, { type Express } from "express";
+import type Stripe from "stripe";
+import { z } from "zod";
+import type { AdminStudent, AdminWeek, AdminZelle, ZelleOrder, ZellePart, ZellePayment, ZelleTo } from "@shared/admin";
+import { findWeek, settings } from "@shared/site-settings";
+import { forgetEveryone, groupStudents, loadEveryone } from "./admin-data";
+import { getWeekFullPriceCents, normalizeChildName } from "./balance";
+import { sendRawEmail } from "./brevo";
+import { CAMP_EMAIL, escapeHtml, letterPage, list, text } from "./email-layout";
+import { expensesSoon, sheetsApi, updateExpenses, withSheets } from "./expenses";
+import { addZelle, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
+import { sameParent } from "./families";
+import { SheetAccessError, spreadsheetId, type SheetRequest } from "./google-sheets";
+import { limitPerVisitor } from "./rate-limit";
+import { recordProblem } from "./site-problems";
+import { allFormLinks } from "./site-settings";
+import { dbAsServer, hasSupabaseKeys } from "./supabase";
+import { zelleScript } from "./zelle-script";
+
+/**
+ * Zelle payments, read from the bank's emails by a script in the workshop's
+ * Gmail, and typed onto the week's tab of the expenses sheet, where Zelle has
+ * always been kept. The website does that by itself only when Gmail vouches for
+ * the email, the amount is exact, and either the note has the family's code from
+ * a "Pay with Zelle" page or the names fit one family and no other. An admin
+ * confirms the rest.
+ */
+
+// --- Reading the bank's email ---------------------------------------------
+
+const emailSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,100}$/), from: z.string().max(500), subject: z.string().max(1000),
+  at: z.number().int().positive().max(8e15), proof: z.string().max(3000), text: z.string().max(5000),
+});
+export type BankEmail = z.infer<typeof emailSchema>;
+type Stored = Pick<ZellePayment, "payer" | "cents" | "note" | "sentAt" | "trusted" | "parts" | "by"> & { emailId: string };
+
+/** Null when it isn't laid out the way the website knows. */
+export function readBankEmail(e: BankEmail): Stored | null {
+  const found = e.subject.replace(/\s+/g, " ").trim().match(/^(.{1,100}?) (?:sent|paid) you (\$[\d,]+(?:\.\d\d)?)\b/i);
+  const cents = found ? Math.round(Number(found[2].replace(/[$,]/g, "")) * 100) : 0;
+  if (!found || !cents) return null;
+  const lines = e.text.split(/\r?\n/).map((l) => l.replace(/[*<>]/g, "").replace(/\s+/g, " ").trim()).filter((l) => l && !/^\[.*\]$/.test(l));
+  // What the parent typed comes right after the amount.
+  const after = lines.slice(lines.findIndex((l) => l.includes(found[2])) + 1);
+  const end = after.findIndex((l) => /^(view your balance|please allow|money to deposit|bank of america)/i.test(l));
+  const note = lines.some((l) => l.includes(found[2])) && end > 0 ? after.slice(0, end).join(" ").slice(0, 300) : "";
+  // Anyone can write "Bank of America" in an email; Gmail checks who really sent it.
+  const trusted = /^\s*mx\.google\.com;/i.test(e.proof) && /\bdmarc=pass\b[^;]*header\.from=([\w-]+\.)*bankofamerica\.com\b/i.test(e.proof)
+    && /@([\w-]+\.)*bankofamerica\.com>?$/i.test(e.from.trim());
+  return { emailId: e.id, payer: found[1], cents, note, sentAt: new Date(e.at).toISOString(), trusted, parts: [], by: "" };
+}
+
+// --- Keeping them ----------------------------------------------------------
+
+// Kept in the problems table under kinds of their own, so nobody has to run
+// another database script. `message` is how far along it is.
+type Kind = "zelle" | "zelle_order" | "zelle_to";
+type Row = { kind: Kind; fingerprint: string; message: string; detail: string; last_seen: string };
+const memory = new Map<string, Row>(); // while Supabase isn't connected
+const table = () => dbAsServer().from("site_problems");
+const COLUMNS = "kind, fingerprint, message, detail, last_seen";
+const idOf = (emailId: string) => createHash("sha256").update(`zelle|${emailId}`).digest("hex").slice(0, 32);
+
+/** One already here stays as it is, so the same email can be passed on any number of times. */
+async function addRows(kind: Kind, found: { id: string; detail: object }[]): Promise<void> {
+  const rows = found.map((r): Row => ({ kind, fingerprint: r.id, message: "new", detail: JSON.stringify(r.detail), last_seen: new Date().toISOString() }));
+  if (!hasSupabaseKeys()) return rows.forEach((r) => { if (!memory.has(r.fingerprint)) memory.set(r.fingerprint, r); });
+  if (!rows.length) return;
+  const { error } = await table().upsert(rows.map((r) => ({ ...r, email: "", fixed: true })), { onConflict: "fingerprint,email", ignoreDuplicates: true });
+  if (error) throw new Error(error.message);
+}
+
+async function allRows(kind: Kind): Promise<Row[]> {
+  if (!hasSupabaseKeys()) return Array.from(memory.values()).filter((r) => r.kind === kind);
+  const rows: Row[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await table().select(COLUMNS).eq("kind", kind).order("fingerprint").range(from, from + 499);
+    if (error) throw new Error(error.message);
+    rows.push(...(data as Row[]));
+    if (data.length < 500) return rows;
+  }
+}
+
+/** Changes one only if it's still how we last saw it, so it can't be recorded twice at once. */
+async function move(row: Row, message: string, detail = row.detail): Promise<Row | null> {
+  const next = { message, detail, last_seen: new Date().toISOString() };
+  if (!hasSupabaseKeys()) {
+    const now = memory.get(row.fingerprint);
+    if (now?.last_seen !== row.last_seen || now.message !== row.message) return null;
+    memory.set(row.fingerprint, { ...row, ...next });
+    return { ...row, ...next };
+  }
+  const { data, error } = await table().update(next).eq("kind", row.kind).eq("fingerprint", row.fingerprint).eq("message", row.message).eq("last_seen", row.last_seen).select(COLUMNS);
+  if (error) throw new Error(error.message);
+  return (data[0] as Row | undefined) ?? null;
+}
+
+// --- Where parents send it -------------------------------------------------
+
+let sendTo: { value: ZelleTo | null; at: number } | null = null;
+/** Null until an admin fills it in, and then the "Pay with Zelle" buttons appear. */
+export async function zelleTo(maxAgeMs = 60_000): Promise<ZelleTo | null> {
+  if (!sendTo || Date.now() - sendTo.at > maxAgeMs) {
+    const value = (JSON.parse((await allRows("zelle_to"))[0]?.detail ?? "null") ?? null) as ZelleTo | null;
+    sendTo = { value: value?.address ? value : null, at: Date.now() };
+  }
+  return sendTo.value;
+}
+export const toSchema = z.object({
+  address: z.string().trim().max(100).refine((a) => !a || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a) || /^[\d\s()+.-]{10,20}$/.test(a), "Enter the email or phone number you use for Zelle."),
+  name: z.string().trim().max(100),
+});
+export async function saveZelleTo(to: ZelleTo): Promise<void> {
+  await addRows("zelle_to", [{ id: "zelle-to", detail: to }]);
+  const [row] = await allRows("zelle_to");
+  await move(row, "new", JSON.stringify(to));
+  await zelleTo(0);
+}
+
+// --- "Pay with Zelle" ------------------------------------------------------
+
+type Order = {
+  id: string; /** Each account has one code, the same for everything it pays for. */ code: string; /** The account it belongs to first, then what was typed on the form. */ emails: string[];
+  /** From their account and the form. */ parents: string[];
+  childName: string; weeks: { weekId: string; label: string; childName: string; cents: number; full: boolean }[];
+  cents: number; promo: string; balance: boolean; practice: boolean; at: string;
+};
+const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // none that look alike
+/** One word with no punctuation: some banks don't allow any in the note. */
+const newCode = () => "CAMP" + Array.from({ length: 5 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
+const ordersNow = async () => (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
+
+/** Practice weeks are free, so trying this out asks for $1 in all. */
+function practicePrices<T extends { cents: number }>(weeks: T[]): T[] {
+  const each = Math.floor(100 / weeks.length);
+  return weeks.map((w, i) => ({ ...w, cents: i ? each : 100 - each * (weeks.length - 1) }));
+}
+
+/** Pressing the button again for the same thing opens the same page. Gives the page's id. */
+export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents" | "at">): Promise<string> {
+  const weeks = wanted.practice ? practicePrices(wanted.weeks) : wanted.weeks;
+  const order = { ...wanted, emails: Array.from(new Set(wanted.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))), weeks, cents: weeks.reduce((t, w) => t + w.cents, 0) };
+  const same = (o: Order) => JSON.stringify([o.emails, o.childName, o.weeks, o.promo, o.balance]) === JSON.stringify([order.emails, order.childName, order.weeks, order.promo, order.balance]);
+  const all = await ordersNow();
+  const had = all.find((o) => !o.paid && same(o.order));
+  if (had) {
+    // Their spot is held again from now.
+    await move(had.row, "new");
+    return had.order.id;
+  }
+  let code = all.find((o) => o.order.emails[0] === order.emails[0])?.order.code;
+  while (!code || all.some((o) => o.order.code === code && o.order.emails[0] !== order.emails[0])) code = newCode();
+  const id = randomBytes(10).toString("hex");
+  await addRows("zelle_order", [{ id, detail: { ...order, id, code, at: new Date().toISOString() } }]);
+  return id;
+}
+
+const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
+  id: order.id, code: order.code, to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
+  weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
+});
+/** Only the family it belongs to can open it. */
+export async function zelleOrders(email: string, id?: string): Promise<ZelleOrder[]> {
+  const to = await zelleTo();
+  if (!to) return [];
+  return (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid))
+    .sort((a, b) => b.order.at.localeCompare(a.order.at)).map((o) => forParent(o.order, o.paid, to));
+}
+
+/** How long a spot in a week with a limit is kept for a family who chose Zelle. */
+const HOLD_MS = 3 * 24 * 60 * 60_000;
+/** Spots being kept. Just after paying too, until the sheet has been read again. */
+export async function zelleHolds(): Promise<{ weekId: string; email: string; childName: string }[]> {
+  return (await ordersNow()).filter((o) => !o.order.balance && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
+    .flatMap((o) => o.order.weeks.map((w) => ({ weekId: w.weekId, email: o.order.emails[0], childName: o.order.childName })));
+}
+/** Promo codes used on paid Zelle sign-ups, for codes with a limit. */
+export async function zelleCodeUses(): Promise<{ code: string; at: number; weekIds: string[] }[]> {
+  return (await ordersNow()).filter((o) => o.paid && o.order.promo && !o.order.balance)
+    .map((o) => ({ code: o.order.promo.toUpperCase(), at: Date.parse(o.order.at), weekIds: o.order.weeks.map((w) => w.weekId) }));
+}
+
+// --- Whose is it? ----------------------------------------------------------
+
+type Student = Pick<AdminStudent, "id" | "name" | "emails" | "weeks">;
+const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const hasCode = (p: Pick<Stored, "note">, o: Order) => plain(p.note).includes(o.code);
+const lastOf = (words: string[]) => (words.length > 1 ? words[words.length - 1] : "");
+
+/** How well the sender's name and note fit a family. 50 or more needs a full name. */
+function nameScore(p: Pick<Stored, "payer" | "note">, childName: string, parents: string[]): number {
+  const payer = wordsOf(p.payer), note = wordsOf(p.note.replace(/[^A-Za-z0-9\u00C0-\u024F\s'’-]/g, " ")), child = wordsOf(childName);
+  const family = parents.some((x) => sameParent(x, p.payer)) ? 60 : lastOf(payer) && [child, ...parents.map(wordsOf)].some((w) => lastOf(w) === lastOf(payer)) ? 30 : 0;
+  const named = child.length && note.includes(child[0]) ? (lastOf(child) && note.includes(lastOf(child)) ? 50 : 30) : 0;
+  return family + named;
+}
+
+/**
+ * What this was expected for: the family's code and the exact amount, or no code
+ * but the exact amount and a name that fits them and nobody else who's waiting.
+ * More than one only when the same family owes that amount twice: a child named
+ * in the note comes first, then whichever they chose first.
+ */
+function ordersFor(p: Stored, waiting: Order[]): Order[] {
+  const exact = waiting.filter((o) => o.cents === p.cents);
+  if (waiting.some((o) => hasCode(p, o))) {
+    const named = (o: Order) => Math.max(...o.weeks.map((w) => nameScore({ payer: "", note: p.note }, w.childName, [])));
+    return exact.filter((o) => hasCode(p, o)).sort((a, b) => named(b) - named(a) || a.at.localeCompare(b.at));
+  }
+  const fits = exact.filter((o) => Date.parse(p.sentAt) > Date.parse(o.at) - RECENT_MS)
+    .map((o) => ({ o, score: Math.max(...o.weeks.map((w) => nameScore(p, w.childName, o.parents))) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  return fits.length && fits[0].score !== fits[1]?.score ? [fits[0].o] : [];
+}
+
+/** Every parent's name on a family's forms and card payments. */
+export function parentNames(people: { emails: string[]; parents: string[] }[]) {
+  const names = new Map<string, string[]>();
+  for (const p of people) for (const e of p.emails) names.set(e, [...(names.get(e) ?? []), ...p.parents]);
+  return (s: Pick<AdminStudent, "emails">) => s.emails.flatMap((e) => names.get(e) ?? []);
+}
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const wordsOf = (s: string) => normalizeChildName(s).split(" ").filter(Boolean);
+const owed = (w: AdminWeek) => (w.status === "form_only" ? getWeekFullPriceCents(w.weekId) : w.dueCents);
+const byZelle = (w: AdminWeek) => /zelle/i.test(w.onSheet?.method ?? "");
+
+/** "August 17-21 camp", "8/17" or "week 2". */
+function noteNames(note: string, weekId: string, order: string[]): boolean {
+  const start = findWeek(weekId)?.start;
+  if (!start) return false;
+  const [, month, day] = start.split("-").map(Number);
+  const text = note.toLowerCase();
+  return Array.from(text.matchAll(/\b([a-z]{3})[a-z]*\.? ?(\d{1,2})\b/g)).some((m) => MONTHS.indexOf(m[1]) === month - 1 && Number(m[2]) === day)
+    || Array.from(text.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)).some((m) => Number(m[1]) === month && Number(m[2]) === day)
+    || Number(text.match(/\bweek ?#?(\d)\b/)?.[1]) === order.indexOf(weekId) + 1;
+}
+
+/** The website's best guess, or nothing when it could be more than one student. */
+export function guess(p: Pick<Stored, "payer" | "cents" | "note">, students: Student[], parentsOf: (s: Student) => string[]): { parts: ZellePart[]; already: boolean; /** A full name and the exact amount. */ sure: boolean } {
+  const nobody = { parts: [], already: false, sure: false };
+  // "Week 2" is the second week that summer.
+  const summer = students[0]?.id.split("|")[0];
+  const order = settings.camps.weeks.filter((w) => w.start.slice(0, 4) === summer).sort((a, b) => a.start.localeCompare(b.start)).map((w) => w.id);
+  const options = students.flatMap((s) => {
+    const who = nameScore(p, s.name, parentsOf(s));
+    return !who ? [] : s.weeks.filter((w) => w.onSheet?.status !== "CANCELLED").map((w) => {
+      const left = owed(w);
+      const amount = left > 0 && left === p.cents ? 20 : w.status === "form_only" && p.cents === 15_000 ? 15 : left > 0 ? 5 : byZelle(w) && w.paidCents >= p.cents ? 8 : 0;
+      const fits = amount + (noteNames(p.note, w.weekId, order) ? 20 : 0);
+      return { s, w, who, left, amount, fits, score: who + fits };
+    });
+  }).sort((a, b) => b.score - a.score);
+  const [best, next] = options;
+  if (!best) return nobody;
+  const part = (o: typeof best, cents: number): ZellePart => ({ student: o.s.id, name: o.s.name, weekId: o.w.weekId, cents, full: o.left > 0 ? cents >= o.left : true });
+  // One payment for two weeks, or for brothers and sisters.
+  const together = options.filter((o) => o.who === best.who && o.left > 0);
+  if (together.length > 1 && !together.some((o) => o.left === p.cents) && together.reduce((t, o) => t + o.left, 0) === p.cents) return { parts: together.map((o) => part(o, o.left)), already: false, sure: best.who >= 50 };
+  if (next?.score === best.score || (best.who < 60 && best.fits < 15)) return nobody;
+  return { parts: [part(best, p.cents)], already: byZelle(best.w) && best.w.paidCents >= p.cents, sure: best.who >= 50 && best.amount >= 15 };
+}
+
+/** With a family's code in the note, only their own children are looked at, whoever sent it. */
+function guessFor(p: Stored, students: Student[], parentsOf: (s: Student) => string[], orders: Order[]) {
+  const emails = orders.filter((o) => hasCode(p, o)).flatMap((o) => o.emails);
+  return emails.length ? guess(p, students.filter((s) => s.emails.some((e) => emails.includes(e))), () => [p.payer]) : guess(p, students, parentsOf);
+}
+
+/** The summers a payment could be for. From September on, people also pay for the next one. */
+const summersOf = (sentAt: string) => { const at = new Date(sentAt); return at.getUTCMonth() >= 8 ? [at.getUTCFullYear(), at.getUTCFullYear() + 1] : [at.getUTCFullYear()]; };
+const yearOf = (student: string) => Number(student.split("|")[0]);
+
+let heardAt: string | null = null;
+/** Whoever has this key could make up payments, so it's only ever shown to admins. */
+const scriptKey = () => createHmac("sha256", process.env.SUPABASE_SECRET_KEY?.trim() || "preview").update("zelle emails").digest("hex");
+
+/** The student an order is for, if they're on record. */
+function studentFor(order: Order, week: Order["weeks"][number], students: Student[]) {
+  const student = students.find((s) => s.weeks.some((w) => w.weekId === week.weekId) && s.emails.some((e) => order.emails.includes(e)) && samePerson(s, { name: week.childName, emails: order.emails }));
+  return { student, week: student?.weeks.find((w) => w.weekId === week.weekId) };
+}
+
+/** What made the website ask, for the admin page. */
+function whyAsk(p: Stored, parts: ZellePart[], expected: Order | undefined, paid: Order[], students: Student[], parentsOf: (s: Student) => string[], sure: boolean): string {
+  const sent = dollars(p.cents);
+  const before = paid.find((o) => hasCode(p, o));
+  if (!p.trusted) return "We couldn't tell if this email is really from the bank. Look for the payment in your bank app first.";
+  if (expected && expected.cents !== p.cents) return `${expected.childName}'s family was asked for ${dollars(expected.cents)}, but sent ${sent}.`;
+  if (parts.length === 1) {
+    const week = students.find((s) => s.id === parts[0].student)?.weeks.find((w) => w.weekId === parts[0].weekId);
+    const left = week ? owed(week) : 0;
+    if (left > 0 && left !== p.cents && !(week!.status === "form_only" && p.cents === 15_000)) return `${parts[0].name} owes ${dollars(left)} for that week, but this is ${sent}.`;
+    if (left <= 0 && before) return `${parts[0].name}'s payment was already added. This is another one with the same note, so they may have paid twice.`;
+    if (left <= 0) return `${parts[0].name} doesn't owe anything for that week.`;
+  }
+  if (parts.length) return sure ? Date.now() - Date.parse(p.sentAt) < RECENT_MS ? "The website couldn't add this one by itself." : "This payment is more than 2 weeks old, so you may have already added it yourself." : "The name is close, but not an exact match.";
+  if (before) return `This is from ${before.childName}'s family, but it isn't clear what it's for.`;
+  const names = students.filter((s) => nameScore(p, s.name, parentsOf(s)) > 0).map((s) => s.name);
+  if (!names.length) return `No parent or student is named ${p.payer}${p.note ? "" : ", and they didn't write a note"}.`;
+  return names.length === 1 ? `This could be for ${names[0]}, but it isn't clear which week.` : `This could be for ${names.slice(0, 3).join(" or ")}.`;
+}
+
+export async function listZelle(year: number, students: Student[], parentsOf: (s: Student) => string[]): Promise<AdminZelle> {
+  const [rows, orders, to] = await Promise.all([allRows("zelle"), ordersNow(), zelleTo(0)]);
+  const open = orders.filter((o) => !o.paid);
+  const payments = rows.flatMap((row): ZellePayment[] => {
+    const p = JSON.parse(row.detail) as Stored;
+    const { emailId, ...shown } = p;
+    const isNew = row.message === "new" || row.message === "saving";
+    if (p.parts.length ? !p.parts.some((x) => yearOf(x.student) === year) : !summersOf(p.sentAt).includes(year)) return [];
+    const base = { ...shown, id: emailId, already: false, why: "", soon: false, unsure: row.message === "saving" && Date.now() - Date.parse(row.last_seen) > SAVING_MS };
+    if (!isNew) return [{ ...base, status: row.message as "confirmed" | "ignored" }];
+    const { sure, ...best } = guessFor(p, students, parentsOf, orders.map((o) => o.order));
+    const coded = open.filter((o) => hasCode(p, o.order));
+    const expected = ordersFor(p, open.map((o) => o.order))[0] ?? (!sure && coded.length === 1 ? coded[0].order : undefined);
+    // Their first one was added from its own email, so this is another payment.
+    if (orders.some((o) => o.paid && hasCode(p, o.order))) best.already = false;
+    // They pressed "Pay with Zelle", so it's known who it's for even when the amount isn't right.
+    const theirs = expected?.weeks.map((w) => ({ w, ...studentFor(expected, w, students) })) ?? [];
+    if (expected && theirs.every((t) => t.student) && (theirs.length === 1 || p.cents === expected.cents)) {
+      best.already = false;
+      best.parts = theirs.map(({ w, student }) => ({ student: student!.id, name: student!.name, weekId: w.weekId, cents: theirs.length === 1 ? p.cents : w.cents, full: w.full && p.cents >= expected.cents }));
+    }
+    const clear = p.trusted && (expected ? p.cents === expected.cents : sure) && Date.now() - Date.parse(p.sentAt) < RECENT_MS;
+    const soon = clear && !failed.has(row.fingerprint) && Date.now() - Date.parse(row.last_seen) < 30 * 60_000;
+    return [{ ...base, ...best, status: "new", soon, why: soon ? "" : failed.get(row.fingerprint) ?? whyAsk(p, best.parts, expected, orders.filter((o) => o.paid).map((o) => o.order), students, parentsOf, sure) }];
+  }).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  return {
+    payments, heardAt, to, prices: Object.fromEntries(students.flatMap((s) => s.weeks.map((w) => [w.weekId, getWeekFullPriceCents(w.weekId)]))),
+    waiting: open.filter((o) => o.order.weeks.some((w) => findWeek(w.weekId)?.start.startsWith(String(year)))).sort((a, b) => b.order.at.localeCompare(a.order.at))
+      .map(({ order: o }) => ({ id: o.id, code: o.code, name: o.childName, email: o.emails[0], cents: o.cents, weeks: o.weeks.map((w) => w.label).join(" and "), at: o.at })),
+    script: process.env.NODE_ENV === "production" && hasSupabaseKeys() ? zelleScript(scriptKey()) : null,
+  };
+}
+
+// --- Putting it on the sheet -----------------------------------------------
+
+/** Why it can't be saved, in words for the admin page. Nothing was changed. */
+export class CantSave extends Error {}
+/** Google was asked to change the sheet and didn't say whether it did. */
+class MaybeSaved extends CantSave {
+  constructor() { super("Google didn't say whether that was saved. Look at the week's tab to see if the payment is there. If it isn't, try again in a few minutes."); }
+}
+const SAVING_MS = 3 * 60_000;
+
+export const partsSchema = z.array(z.object({ student: z.string().min(1).max(500), weekId: z.string().min(1).max(100), cents: z.number().int().positive(), full: z.boolean() })).min(1).max(8);
+export type WantedPart = z.infer<typeof partsSchema>[number];
+type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; full: boolean; code?: string; email?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
+
+/** Types it onto the week tabs: all the parts, or none of them. */
+export async function writeToSheet(parts: SheetPart[], year: number): Promise<void> {
+  const id = spreadsheetId(allFormLinks()[year]?.tracker ?? "");
+  if (!id) throw new CantSave(`There's no tracker sheet for Summer ${year} yet. Add it under Forms first.`);
+  const requests: SheetRequest[] = [];
+  try {
+    const all = await sheetsApi.listTabs(id);
+    for (const { student, week, expect, ...payment } of parts) {
+      const setting = settings.camps.weeks.find((w) => w.id === (week.onSheet?.movedToId ?? week.weekId));
+      const info = setting && findWeekTab(all, setting);
+      const view = info && readWeekTab((await sheetsApi.readTabs(id, [info]))[0]);
+      if (!view) throw new CantSave(`The sheet has no tab the website can read for ${week.label}.`);
+      const alike = view.people.filter((r) => samePerson(student, r));
+      const sure = alike.filter((r) => r.emails.some((e) => student.emails.includes(e)));
+      const rows = sure.length ? sure : alike;
+      if (rows.length !== 1) throw new CantSave(rows.length ? `${student.name} is on the ${view.tab.title} tab more than once, so type this one in yourself.` : `${student.name} isn't on the ${view.tab.title} tab of the sheet yet. Add them, then try again.`);
+      // The row itself has the last word: what was loaded before can be out of date, and nothing may be counted twice.
+      if (expect && levelOf(rows[0]) !== expect) throw new CantSave(`${student.name} is marked as paid on the ${view.tab.title} tab already, so this may be a second payment.`);
+      const change = addZelle(view, rows[0], payment);
+      if (typeof change === "string") throw new CantSave(change);
+      requests.push(...change);
+    }
+  } catch (err) {
+    if (err instanceof CantSave) throw err;
+    console.error("[zelle] sheet not read:", err instanceof Error ? err.message : err);
+    throw new CantSave("The expenses sheet couldn't be opened, so nothing was changed. Please try again.");
+  }
+  try {
+    await sheetsApi.changeSheet(id, requests);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    console.error("[zelle] sheet not changed:", why);
+    if (err instanceof SheetAccessError || /^Google Sheets 4\d\d/.test(why)) throw new CantSave("Google didn't let the website change the sheet, so nothing was changed.");
+    throw new MaybeSaved();
+  }
+}
+
+/** Why the website couldn't add a clear payment by itself, until it's handled or the server restarts. */
+const failed = new Map<string, string>();
+const GONE = "Someone else just handled this payment. Reload the page.";
+
+/** Claims the payment, writes it, and closes the order it was for. */
+async function record(row: Row, parts: SheetPart[], by: string): Promise<void> {
+  const payment = JSON.parse(row.detail) as Stored;
+  const claimed = await move(row, "saving");
+  if (!claimed) throw new CantSave(GONE);
+  try {
+    await withSheets(() => writeToSheet(parts, yearOf(parts[0].student.id)));
+  } catch (err) {
+    // When it may have been saved it stays claimed, so it isn't tried again without somebody looking.
+    if (!(err instanceof MaybeSaved)) await move(claimed, "new");
+    throw err;
+  }
+  await finish(claimed, payment, parts, by);
+}
+
+async function finish(claimed: Row, payment: Stored, parts: SheetPart[], by: string): Promise<void> {
+  const done: Stored = { ...payment, by, parts: parts.map((p) => ({ student: p.student.id, name: p.student.name, weekId: p.week.weekId, cents: p.cents, full: p.full })) };
+  await move(claimed, "confirmed", JSON.stringify(done));
+  forgetEveryone();
+  expensesSoon();
+  // Whoever was waiting to pay for exactly these weeks isn't any more.
+  for (const o of await ordersNow()) {
+    const covered = !o.paid && o.order.weeks.every((w) => parts.some((p) => p.week.weekId === w.weekId && p.student.emails.some((e) => o.order.emails.includes(e)) && samePerson(p.student, { name: w.childName, emails: o.order.emails })));
+    if (covered && (await move(o.row, "paid"))) void thankParent(o.order, payment.cents);
+  }
+}
+
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+async function thankParent(o: Order, cents: number): Promise<void> {
+  const html = letterPage(
+    text("Hi,") + text(`We got your Zelle payment of ${dollars(cents)}. Thank you! It went toward:`)
+      + list(o.weeks.map((w) => escapeHtml(`${w.childName}, ${w.label}${w.full ? "" : " (deposit)"}`)))
+      + text("You can see everything on your account page on our website.") + text("Best,<br>The A Cappella Workshop"),
+    "You're getting this because you chose to pay for camp with Zelle.",
+  );
+  const sent = await sendRawEmail(o.emails[0], `We got your Zelle payment for ${o.childName}`, html, { brevoOnly: true, replyTo: CAMP_EMAIL }).catch(() => false);
+  if (!sent) console.error("[zelle] payment recorded, but the parent's email wasn't sent");
+}
+
+export async function confirmZelle(emailId: string, wanted: WantedPart[], students: Student[], by: string): Promise<void> {
+  const row = (await allRows("zelle")).find((r) => r.fingerprint === idOf(emailId));
+  const stuck = row?.message === "saving" && Date.now() - Date.parse(row.last_seen) > SAVING_MS;
+  if (!row || (row.message !== "new" && !stuck)) throw new CantSave(GONE);
+  const payment = JSON.parse(row.detail) as Stored;
+  if (wanted.reduce((t, p) => t + p.cents, 0) !== payment.cents) throw new CantSave(`The amounts have to add up to ${dollars(payment.cents)}.`);
+  if (new Set(wanted.map((p) => `${p.student}|${p.weekId}`)).size !== wanted.length) throw new CantSave("The same week is listed twice.");
+  if (new Set(wanted.map((p) => yearOf(p.student))).size > 1) throw new CantSave("Both weeks have to be in the same summer.");
+  const orders = (await ordersNow()).filter((o) => hasCode(payment, o.order));
+  const parts = wanted.map((p): SheetPart => {
+    const student = students.find((s) => s.id === p.student);
+    const week = student?.weeks.find((w) => w.weekId === p.weekId);
+    if (!student || !week) throw new CantSave("That student or week isn't on record any more. Reload the page.");
+    const theirs = orders.filter((o) => student.emails.some((e) => o.order.emails.includes(e)));
+    const order = theirs.find((o) => !o.paid && o.order.weeks.some((w) => w.weekId === p.weekId && samePerson(student, { name: w.childName, emails: o.order.emails })))?.order;
+    return { student, week, cents: p.cents, full: p.full, code: order?.promo, email: theirs[0]?.order.emails[0] };
+  });
+  await record(row, parts, by);
+}
+
+/** "Not for camp", or already typed in by hand. Can be undone. */
+export async function ignoreZelle(emailId: string, ignore: boolean, by: string): Promise<void> {
+  const row = (await allRows("zelle")).find((r) => r.fingerprint === idOf(emailId));
+  const open = row && (row.message === "new" || (row.message === "saving" && Date.now() - Date.parse(row.last_seen) > SAVING_MS));
+  if (!row || (ignore ? !open : row.message !== "ignored") || !(await move(row, ignore ? "ignored" : "new", JSON.stringify({ ...JSON.parse(row.detail), by: ignore ? by : "" })))) throw new CantSave(GONE);
+}
+
+// --- By itself -------------------------------------------------------------
+
+const BY_ITSELF = "the website";
+const RECENT_MS = 14 * 24 * 60 * 60_000;
+const RETRY_MS = 6 * 60 * 60_000;
+const triedAt = new Map<string, number>();
+let settling: Promise<void> | null = null;
+
+/** Records payments that leave no doubt. Anything else is left for an admin. */
+export function settleZelle(stripe: Stripe | null): Promise<void> {
+  settling ??= settle(stripe).catch((err) => console.error("[zelle] not recorded:", err instanceof Error ? err.message : err)).finally(() => { settling = null; });
+  return settling;
+}
+async function settle(stripe: Stripe | null) {
+  if (!stripe) return;
+  const everyOrder = await ordersNow();
+  const orders = everyOrder.filter((o) => !o.paid).map((o) => o.order);
+  // Not old payments: those were typed in by hand, or an admin knows about them.
+  const recent = (p: Stored) => Date.now() - Date.parse(p.sentAt) < RECENT_MS;
+  const open = (await allRows("zelle")).filter((r) => r.message === "new").map((row) => ({ row, p: JSON.parse(row.detail) as Stored }))
+    .filter(({ p }) => p.trusted && (recent(p) || everyOrder.some((o) => hasCode(p, o.order))));
+  // Looked at again when somebody new chooses Zelle, and now and then in case their form came in late.
+  const tryKey = (row: Row) => `${row.fingerprint}|${orders.map((o) => o.id).sort().join()}`;
+  const ready = open.filter(({ row }) => Date.now() - (triedAt.get(tryKey(row)) ?? 0) > RETRY_MS);
+  if (!ready.length) return;
+  ready.forEach(({ row }) => triedAt.set(tryKey(row), Date.now()));
+  await updateExpenses(); // so new sign-ups have a row, and card deposits are already on it
+
+  for (const { row, p } of ready.sort((a, b) => a.p.sentAt.localeCompare(b.p.sentAt))) {
+    // Read again each time: the last one may have changed what's owed.
+    const { people, ...everyone } = (await loadEveryone(stripe, false)).data;
+    // Without the sheet, a week somebody already typed in as paid could look unpaid.
+    if (!everyone.sheet.loaded) throw new Error("the tracker sheet couldn't be opened");
+    const students = groupStudents({ people, ...everyone });
+    const now = await ordersNow();
+    const expected = ordersFor(p, now.filter((o) => !o.paid).map((o) => o.order));
+    let parts: SheetPart[] = [];
+    for (const order of expected) {
+      const found = order.weeks.map((w) => ({ w, ...studentFor(order, w, students) }));
+      // Not if they've paid some other way since.
+      if (found.every((f) => f.student && f.week && (order.balance ? f.week.dueCents > 0 : f.week.status === "form_only"))) {
+        parts = found.map((f) => ({ student: f.student!, week: f.week!, cents: f.w.cents, full: f.w.full, code: order.promo, email: order.emails[0] }));
+        break;
+      }
+    }
+    // Maybe they paid without pressing the button. A second payment for a week that's paid fits nothing, so an admin looks at it.
+    if (!expected.length) {
+      const summers = summersOf(p.sentAt);
+      const best = guessFor(p, students.filter((s) => summers.includes(yearOf(s.id))), parentNames(people), now.map((o) => o.order));
+      if (best.sure) parts = best.parts.map((x) => { const student = students.find((s) => s.id === x.student)!; return { student, week: student.weeks.find((w) => w.weekId === x.weekId)!, cents: x.cents, full: x.full }; });
+    }
+    if (!parts.length) continue;
+    try {
+      await record(row, parts.map((x) => ({ ...x, expect: x.week.status === "deposit" ? "deposit" : "none" })), BY_ITSELF);
+      console.log("[zelle] a payment was recorded");
+    } catch (err) {
+      failed.set(row.fingerprint, err instanceof CantSave ? err.message : "The website couldn't add this one by itself.");
+      console.error("[zelle] left for an admin:", err instanceof CantSave ? err.message.replace(/^.* (is on|isn't on|is marked)/, "A student $1").replace(/^Net for .* on the/, "Net on the") : err);
+    }
+  }
+}
+
+// --- Routes ----------------------------------------------------------------
+
+export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: (req: express.Request, res: express.Response) => Promise<string | null | undefined>) {
+  app.get("/api/zelle", async (_req, res) => { res.json({ on: Boolean(await zelleTo().catch(() => null)) }); });
+
+  app.get("/api/parent/zelle", async (req, res) => {
+    try {
+      const email = await whoIs(req, res);
+      if (!email) return res.status(401).json({ message: "Please sign in." });
+      const id = typeof req.query.id === "string" ? req.query.id : undefined;
+      res.set("Cache-Control", "private, no-store").json(await zelleOrders(email.toLowerCase(), id));
+    } catch (err) {
+      console.error("[zelle] not loaded:", err instanceof Error ? err.message : err);
+      res.status(500).json({ message: "That couldn't be loaded. Please try again." });
+    }
+  });
+
+  // From the script in the workshop's Gmail.
+  app.post("/api/zelle/emails", limitPerVisitor(120), async (req, res) => {
+    const given = Buffer.from(String(req.get("x-zelle-key") ?? "")), wanted = Buffer.from(scriptKey());
+    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return res.status(401).json({ message: "Wrong key" });
+    const emails = z.array(emailSchema).max(50).safeParse(req.body?.emails);
+    if (!emails.success) return res.status(400).json({ message: "Those emails couldn't be read" });
+    try {
+      const read = emails.data.map(readBankEmail);
+      await addRows("zelle", read.flatMap((p) => (p ? [{ id: idOf(p.emailId), detail: p }] : [])));
+      heardAt = new Date().toISOString();
+      if (read.some((p) => !p)) void recordProblem({ kind: "server", message: "A Zelle email from the bank couldn't be read. Check the workshop's inbox for a payment that isn't on the admin page.", page: "Zelle payments" });
+      res.json({ ok: true });
+      void settleZelle(stripe);
+    } catch (err) {
+      console.error("[zelle] emails not saved:", err instanceof Error ? err.message : err);
+      res.status(500).json({ message: "Zelle payments couldn't be saved" });
+    }
+  });
+}

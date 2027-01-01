@@ -13,6 +13,7 @@ import { sendRegistrationConfirmationEmail, sendBalanceVerificationCode } from "
 import { randomInt, randomUUID } from "crypto";
 import { insertRegistrationSchema, type Week, visits } from "@shared/schema";
 import { DEPOSIT_DOLLARS, describeRule, priceCart } from "@shared/promo";
+import { getCampWeekLabel } from "@shared/camp-week-labels";
 import { findWeek, isRegistrationOpen, LOCATIONS, weekLabel, weeksFor } from "@shared/site-settings";
 import { isWeekClosed } from "@shared/camp-weeks";
 import { checkCode } from "./promo-codes";
@@ -30,6 +31,7 @@ import { registerParentRoutes } from "./parent-routes";
 import { liveAdmin, registerAdminRoutes, signedInEmail } from "./admin-routes";
 import { isAccountPreview, previewAdmin, previewEmail, registerPreviewAccounts } from "./preview-accounts";
 import { accountsStatus } from "./supabase";
+import { registerZelleRoutes, startZelleOrder, zelleTo } from "./zelle";
 import { isFreeCheckout, practiceMetadata, saveTestOrder } from "./test-checkout";
 import { syncFromCheckout } from "./parent-sync";
 
@@ -150,6 +152,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     registerAdminRoutes(app, liveAdmin(stripe), signedInEmail, stripe);
   }
   registerFormRoutes(app);
+  // A signed-in parent, or one who just looked up their balance with an emailed code.
+  registerZelleRoutes(app, stripe, async (req, res) =>
+    emailFromValidToken(req.query.token) ?? (isAccountPreview() ? previewEmail(req) : (await getParent(req, res))?.email));
   registerFindSignup(app, stripe);
   startFormJobs(stripe);
   startWeekCounts(stripe);
@@ -609,6 +614,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // email, so that email wins over whatever was typed on the form.
       let parentEmail: string = formEmail;
       let parentId = "";
+      let accountName = "";
       if ((await accountsStatus()).configured) {
         const parent = await getParent(req, res);
         if (!parent) {
@@ -616,6 +622,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         parentEmail = parent.email;
         parentId = parent.id;
+        accountName = parent.name ?? "";
       } else if (process.env.NODE_ENV === "production") {
         return res.status(503).json({ message: "Sign-in is unavailable right now, so you can't check out. Please try again in a few minutes." });
       }
@@ -685,6 +692,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const weekAmounts = prices.map((price) => Math.round(price * 100));
       const cartTotal = lineItems.reduce((sum, line) => sum + line.price_data.unit_amount, 0) / 100;
+      const spots = { weekIds, email: parentEmail, childName };
+
+      // Zelle instead of a card: no fee, and a page that says what to send and what to write.
+      if (req.body.payWith === "zelle") {
+        if (!(await zelleTo())) return res.status(400).json({ message: "Zelle isn't available right now. Please pay by card, or email theacappellaworkshop@gmail.com." });
+        const practice = lines.some((line) => line.pretend);
+        if (practice && !lines.every((line) => line.pretend)) return res.status(400).json({ message: "Please pay for practice weeks separately." });
+        if (!practice && cartTotal <= 0) return res.status(400).json({ message: "There's nothing to pay. Use the other button to finish." });
+        const zelleId = await takeSpots(stripe, spots, () => startZelleOrder({
+          emails: [parentEmail, typedEmail], parents: [parentName, accountName].filter(Boolean), childName, promo: appliedCode, balance: false, practice,
+          weeks: lines.map((line, i) => ({ weekId: line.weekId, label: line.label, childName, cents: Math.round(prices[i] * 100), full: line.paymentType === "full" })).filter((w) => w.cents > 0),
+        }));
+        return res.json({ url: `${host}/pay-zelle?id=${zelleId}` });
+      }
+
       // Stripe takes nothing, or at least 50 cents.
       if (cartTotal > 0 && cartTotal < 0.5) {
         return res.status(400).json({ message: "This total is too small to pay by card. Please email theacappellaworkshop@gmail.com." });
@@ -736,8 +758,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         discountCents: discountCents > 0 && lines.length === 1 && lines[0].paymentType === 'full' ? String(discountCents) : '',
         ...practiceMetadata(weekAmounts, lines.map((line) => line.pretend)),
       };
-      const spots = { weekIds, email: parentEmail, childName };
-
       // Local testing: record the order and skip Stripe altogether.
       if (isFreeCheckout()) {
         const order = await takeSpots(stripe, spots, async () => saveTestOrder(metadata, weekAmounts));
@@ -774,7 +794,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const name = weekLabel(findWeek(error.weekId)!);
         return res.status(400).json({
           message: error.waiting
-            ? `Someone is paying for the last spot in ${name} right now. Please try again in 30 minutes, or choose another week.`
+            ? `The last spot in ${name} is being held for a family who is paying now. Please try again later, or choose another week.`
             : `${name} is full. Please remove it from your cart.`,
         });
       }
@@ -1065,6 +1085,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (lineItems.length === 0) {
         return res.status(404).json({ message: "No outstanding balance to pay" });
+      }
+
+      if (req.body.payWith === "zelle") {
+        if (!(await zelleTo())) return res.status(400).json({ message: "Zelle isn't available right now. Please pay by card, or email theacappellaworkshop@gmail.com." });
+        if (practice.some(Boolean) && !practice.every(Boolean)) return res.status(400).json({ message: "Please pay for practice weeks separately." });
+        const zelleId = await startZelleOrder({
+          emails: [email], parents: [parent?.name ?? ""].filter(Boolean), childName: balanceItems[0].child_name, promo: "", balance: true, practice: practice.some(Boolean),
+          weeks: balanceItems.map((item) => ({ weekId: item.week_id, label: getCampWeekLabel(item.week_id), childName: item.child_name, cents: item.balance_cents, full: true })),
+        });
+        return res.json({ url: `${req.get("x-forwarded-proto") || (req.secure ? "https" : "http")}://${req.get("host")}/pay-zelle?id=${zelleId}` });
       }
 
       const subtotalCents = balanceItems.reduce((sum, item, i) => sum + (practice[i] ? 0 : item.balance_cents), 0);

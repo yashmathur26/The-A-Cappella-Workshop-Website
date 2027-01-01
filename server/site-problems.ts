@@ -56,7 +56,7 @@ export async function recordProblem(r: Report): Promise<void> {
 export async function listProblems(): Promise<AdminProblem[]> {
   let rows: Row[] = [...memory];
   if (hasSupabaseKeys()) {
-    const { data, error } = await dbAsServer().from("site_problems").select("*").order("last_seen", { ascending: false }).limit(1000);
+    const { data, error } = await dbAsServer().from("site_problems").select("*").not("kind", "like", "zelle%").order("last_seen", { ascending: false }).limit(1000);
     if (error) throw new Error(error.message);
     rows = data as Row[];
   }

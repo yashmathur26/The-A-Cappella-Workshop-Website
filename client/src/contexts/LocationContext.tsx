@@ -83,8 +83,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const locationData: Record<Location, LocationData> = {
     lexington: {
       name: 'Lexington',
-      fullName: 'Lexington A Cappella Camp',
-      heroTitle: 'Lexington A Cappella Workshop',
+      fullName: 'The A Cappella Workshop',
+      heroTitle: 'The A Cappella Workshop',
       heroSubtitle: 'Join us for a week of learning, music, and fun!',
       phone: '(781) 357-7819',
       colors: {

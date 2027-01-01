@@ -32,6 +32,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CartManager } from "@/lib/cart";
 import { useSession } from "@/lib/session";
+import { useZelleOn } from "@/lib/zelle";
 
 type BalanceItem = {
   id: string;
@@ -122,6 +123,8 @@ export default function PayBalance() {
   const [adminKey, setAdminKey] = useState<string | null>(null);
   const { toast } = useToast();
   const { data: session } = useSession();
+  // Not in admin mode: the Zelle page is for the parent.
+  const zelle = useZelleOn() && !adminKey;
 
   // Guards the auto-submit so the same 6 digits aren't re-verified in a loop.
   const autoSubmittedRef = useRef("");
@@ -312,7 +315,7 @@ export default function PayBalance() {
 
   // Each week is paid in its own checkout — multi-week parents check out once
   // per week rather than in one lump sum. Authorized by the verification token.
-  const handlePay = async (item: BalanceItem) => {
+  const handlePay = async (item: BalanceItem, payWith?: "zelle") => {
     if (!token) return;
 
     setPayingId(item.id);
@@ -320,7 +323,7 @@ export default function PayBalance() {
       const res = await fetch("/api/balance-checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, itemIds: [item.id] }),
+        body: JSON.stringify({ token, itemIds: [item.id], payWith }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -705,6 +708,7 @@ export default function PayBalance() {
                                   : FREE_CHECKOUT || item.practice ? "Pay $0 (test)" : `Pay ${formatDollars(item.balanceDueCents)} + fee`}
                               </BrandButton>
                             </motion.div>
+                            {zelle && <button type="button" onClick={() => void handlePay(item, "zelle")} disabled={payingId !== null} className="mx-auto block px-4 py-1.5 text-sm text-ink/75 underline">Can't pay by card? Use Zelle</button>}
                           </motion.div>
                         ))}
                       </motion.div>
@@ -719,8 +723,8 @@ export default function PayBalance() {
                       </div>
 
                       <p className="text-ink/70 text-sm">
-                        A 3.6% card processing fee is added at checkout. To avoid the
-                        fee, pay via Zelle or check — email{" "}
+                        A 3.6% card processing fee is added at checkout.{" "}
+                        {zelle ? "To pay by check, email" : "To avoid the fee, pay via Zelle or check — email"}{" "}
                         <a
                           href="mailto:theacappellaworkshop@gmail.com"
                           className="text-brand-second underline"

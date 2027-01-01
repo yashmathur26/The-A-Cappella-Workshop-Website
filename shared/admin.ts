@@ -43,6 +43,34 @@ export type AdminReminders = { waiting: number; room: number | null; problem: st
 /** The expenses sheet. `account`: the address it's shared with. `on` is false away from the live site, or with no key. */
 export type AdminExpenses = { on: boolean; account: string | null; hasSheet: boolean; at: string | null; problem: string | null; notes: string[] };
 
+/** Part of a Zelle payment: which student's week it pays for. */
+export type ZellePart = { student: string; name: string; weekId: string; cents: number; /** Nothing more is owed for that week. */ full: boolean };
+export type ZellePayment = {
+  id: string; payer: string; cents: number; note: string; sentAt: string;
+  /** Gmail confirmed the email really came from the bank. */
+  trusted: boolean;
+  status: "new" | "confirmed" | "ignored"; by: string;
+  /** What was confirmed, or for a new one the website's best guess. Empty when it can't tell. */
+  parts: ZellePart[];
+  /** The sheet already shows this much by Zelle for that week, so it was probably typed in by hand. */
+  already: boolean;
+  /** Why the website is asking instead of adding it, in plain words. */
+  why: string;
+  /** Clear enough that the website is about to add it by itself. */
+  soon: boolean;
+  /** Saving it stopped halfway, so the sheet may or may not have it. */
+  unsure: boolean;
+};
+/** Where parents send Zelle payments, and the name their bank shows for it. */
+export type ZelleTo = { address: string; name: string };
+/** A family that pressed "Pay with Zelle" and hasn't paid yet. */
+export type ZelleWaiting = { id: string; code: string; name: string; email: string; cents: number; weeks: string; at: string };
+/** `heardAt`: when the script in Gmail last checked in. `script` is null away from the live site. */
+export type AdminZelle = { payments: ZellePayment[]; waiting: ZelleWaiting[]; to: ZelleTo | null; prices: Record<string, number>; heardAt: string | null; script: string | null };
+/** What the parent's "Pay with Zelle" page shows. */
+export type ZelleOrder = { id: string; /** Always the same for one account. */ code: string; to: ZelleTo; cents: number; childName: string; weeks: { label: string; cents: number; full: boolean }[]; promo: string; paid: boolean; /** Camp is in practice mode, so this asks for $1. */ practice: boolean };
+
+
 export type AdminLink = { title: string; note: string; url: string };
 export type AdminLinks = { tools: AdminLink[] };
 

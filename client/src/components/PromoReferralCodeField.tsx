@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CartManager } from "@/lib/cart";
 import { describeRule } from "@shared/promo";
+import { useId, useState } from "react";
 import { X } from "lucide-react";
 
 interface PromoReferralCodeFieldProps {
@@ -26,6 +27,8 @@ export function PromoReferralCodeField({
   const applied = CartManager.getAppliedCode();
   const problem = CartManager.getCartCount() ? CartManager.priced().problem : null;
   const isModal = variant === "modal";
+  const cartId = useId();
+  const [open, setOpen] = useState(false);
   const inputClass = isModal
     ? "bg-white border-line text-ink placeholder:text-ink/60 focus:border-brand"
     : "bg-white border-line text-ink placeholder:text-ink/60";
@@ -37,13 +40,18 @@ export function PromoReferralCodeField({
     }
   };
 
+  // Most families don't have one, so in the cart it starts as a small link.
+  if (!isModal && !open && !applied && !promoCode && !promoError) {
+    return <button type="button" onClick={() => setOpen(true)} className="py-1.5 font-bold text-brand hover:underline">Add a promo or referral code</button>;
+  }
+
   return (
     <div>
       <Label
-        htmlFor={isModal ? "modal-promo-code" : undefined}
+        htmlFor={isModal ? "modal-promo-code" : cartId}
         className={`text-ink text-sm mb-2 block ${isModal ? "text-ink/85 font-medium" : ""}`}
       >
-        Promo/Referral Code (Optional)
+        {isModal ? "Promo/Referral Code (Optional)" : "Promo or referral code"}
       </Label>
       {isModal && (
         <p className="text-ink/70 text-sm mb-2">
@@ -52,10 +60,11 @@ export function PromoReferralCodeField({
       )}
       <div className="flex gap-2">
         <Input
-          id={isModal ? "modal-promo-code" : undefined}
+          id={isModal ? "modal-promo-code" : cartId}
+          autoFocus={!isModal && open}
           value={promoCode}
           onChange={(e) => onPromoCodeChange(e.target.value)}
-          placeholder="Promo or teacher/TA name"
+          placeholder={isModal ? "Promo or teacher/TA name" : "Code or teacher's name"}
           className={`${inputClass} min-w-0 flex-1`}
           onKeyDown={handleKeyDown}
           disabled={isApplying}

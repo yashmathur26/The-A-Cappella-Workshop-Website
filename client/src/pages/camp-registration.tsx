@@ -19,6 +19,7 @@ import { apiRequest } from '@/lib/queryClient';
 import { glideTo } from '@/lib/glide';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
+import { useZelleOn } from '@/lib/zelle';
 import { RegistrationForm } from '@/components/RegistrationForm';
 import { useToast } from '@/hooks/use-toast';
 import { useLocation as useWouterLocation } from 'wouter';
@@ -115,6 +116,7 @@ export default function Register() {
   const showGoogleForm = useCallback(() => setUseGoogleForm(true), []);
   const [isResuming, setIsResuming] = useState(false);
   const { data: session } = useSession();
+  const zelle = useZelleOn();
   // Children this parent has signed up before. The page works the same without them.
   const { data: family, isLoading: familyLoading } = useQuery<DashboardData>({
     queryKey: ['/api/parent/dashboard'], queryFn: () => api('GET', '/api/parent/dashboard'), enabled: Boolean(session?.user) && WEEKS_ANNOUNCED, retry: false,
@@ -543,7 +545,7 @@ export default function Register() {
     }
   };
 
-  const proceedToPayment = async () => {
+  const proceedToPayment = async (payWith: 'card' | 'zelle' = 'card') => {
     if (cart.length === 0) return;
     
     // Check if form has been submitted
@@ -607,11 +609,18 @@ export default function Register() {
         parentEmail: contact.parentEmail,
         childName: contact.childName,
         parentName: contact.parentName || undefined,
+        payWith,
       });
       
       const data = await response.json();
       
-      if (data.url) {
+      if (data.url && payWith === 'zelle') {
+        // Signed up; the next page says what to send. The cart is done with.
+        saveChildCount({ ...childCount, done: childCount.done + 1 });
+        localStorage.removeItem('registration-session-id');
+        clearCart();
+        window.location.href = data.url;
+      } else if (data.url) {
         // Play a brief success-checkmark transition, then redirect to Stripe.
         setCheckoutTransition(true);
         setTimeout(() => {
@@ -835,10 +844,9 @@ export default function Register() {
 
   const { pricing } = locationData[currentLocation];
   const paymentOptions = (
-    <ul className="w-full space-y-1 text-sm leading-snug text-ink/75 sm:text-base sm:leading-snug">
-      <li><strong className="text-ink">Pay in Full ({pricing.fullText}/week):</strong> Complete payment today, with no additional fees or invoices.</li>
-      <li><strong className="text-ink">Pay Deposit (${pricing.deposit}/week):</strong> Secure your spot with a non-refundable deposit. We'll email you an invoice for the remaining {pricing.restText} prior to the start of the program.</li>
-    </ul>
+    <p className="w-full text-ink/85 lg:text-lg">
+      Pay in full, or save a spot with a non-refundable ${pricing.deposit} deposit. We'll email you an invoice for the rest.
+    </p>
   );
 
   return (
@@ -919,7 +927,6 @@ export default function Register() {
             <section id="choose-weeks" className="w-full scroll-mt-28">
               <h1 className="font-bold leading-snug text-brand-second">Register for {SEASON}</h1>
               <h2 className="display mt-1 text-[1.625rem] text-brand sm:text-3xl lg:text-4xl">Step 1: Choose Your Week(s)</h2>
-              <p className="mt-2 text-ink/85 lg:text-lg">Select your preferred weeks and payment option.</p>
               <div className="mb-5 mt-2">{paymentOptions}</div>
               {WEEKS.some((week) => isFreeWeek(week.id)) && <p className="-mt-2 mb-5 rounded-lg bg-mist px-4 py-2 text-base"><strong>Testing:</strong> these prices are only for practice. Checkout is free.</p>}
               {/* On a computer this is in the cart, next to the weeks. */}
@@ -1005,7 +1012,7 @@ export default function Register() {
                           <span className="font-semibold text-ink">{week.price === 0 ? 'Free' : 'Full Payment'}</span>
                           <span className="text-2xl font-bold text-ink">${week.price}</span>
                         </div>
-                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">{week.price === 0 ? 'Nothing to pay today' : 'Pay today, no additional fees'}</p>
+                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">{week.price === 0 ? 'Nothing to pay today' : 'Pay it all now'}</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'full'}
                           onClick={() => {
@@ -1028,7 +1035,7 @@ export default function Register() {
                           <span className="font-semibold text-ink">Deposit</span>
                           <span className="text-2xl font-bold text-ink">${DEPOSIT_DOLLARS}</span>
                         </div>
-                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">${week.price - DEPOSIT_DOLLARS} remaining via invoice</p>
+                        <p className="mb-3 mt-0.5 flex-1 text-[0.9375rem] leading-snug text-ink/75">${week.price - DEPOSIT_DOLLARS} later</p>
                         <AddToCartButton
                           inCart={CartManager.isInCart(week.id) && CartManager.getPaymentType(week.id) === 'deposit'}
                           onClick={() => {
@@ -1074,8 +1081,7 @@ export default function Register() {
                   Step 2: Complete Registration Form
                 </motion.h2>
                 <p className="mb-8 text-lg">
-                  Want more than one week?{' '}
-                  <button type="button" onClick={() => goTo('choose-weeks')} className="link-drawn py-2 font-bold text-brand">Choose another week</button>
+                  <button type="button" onClick={() => goTo('choose-weeks')} className="link-drawn py-2 font-bold text-brand">Add another week</button>
                 </p>
 
                 {formSubmitted && (
@@ -1101,6 +1107,12 @@ export default function Register() {
                         <button type="button" onClick={() => setShowContactModal(true)} className="mx-auto mt-2 block px-4 py-2 font-bold text-brand">
                           Edit info
                         </button>
+                        {zelle && cartSubtotal > 0 && (
+                          <p className="mb-2 text-center text-base text-ink/75">
+                            Can't pay by card?{' '}
+                            <button type="button" onClick={() => void proceedToPayment('zelle')} disabled={isLoading} data-testid="button-zelle" className="py-2 font-bold text-brand underline">Use Zelle instead</button>
+                          </p>
+                        )}
                       </>
                     ) : (
                       <BrandButton className="mt-6 w-full" onClick={() => setShowContactModal(true)}>Enter Contact Info to Checkout</BrandButton>
@@ -1200,7 +1212,7 @@ export default function Register() {
                     >
                       <div className="min-w-0 flex-1">
                         <p className="font-bold">{item.label}</p>
-                        <p className="text-base text-ink/75">{item.location ? `${item.location}, ` : ''}{item.paymentType === 'deposit' ? 'deposit' : 'full payment'}</p>
+                        <p className="text-base text-ink/75">{item.paymentType === 'deposit' ? 'Deposit' : 'Full payment'}</p>
                       </div>
                       <span className="font-bold tabular-nums">${item.price}</span>
                       <motion.button
@@ -1220,11 +1232,7 @@ export default function Register() {
               {/* Contact info status */}
               {cartItems.length > 0 && showForm && (
                 <div className="space-y-4 mb-4">
-                  {!formSubmitted ? (
-                    <p className="text-ink/75 text-sm">
-                      {useGoogleForm ? 'Complete the registration form above. A popup will appear to confirm your info.' : 'Complete the registration form to continue.'}
-                    </p>
-                  ) : parentEmail.trim() && childName.trim() ? null : (
+                  {!formSubmitted || (parentEmail.trim() && childName.trim()) ? null : (
                     <div className="space-y-3">
                       <div className="bg-amber-50 border border-amber-300 rounded-lg p-3">
                         <p className="text-amber-800 text-sm font-medium">Contact info needed</p>
@@ -1254,30 +1262,20 @@ export default function Register() {
               
               <div>
                 {hasDiscount && (
-                  <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex justify-between text-ink/85">
-                      <span>Subtotal:</span>
-                      <span>${cartSubtotal.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-800">
-                      <span>Discount ({CartManager.getAppliedCodeDisplay()}):</span>
-                      <span>-${discountAmount.toFixed(2)}</span>
-                    </div>
+                  <div className="mb-2 flex justify-between text-base text-emerald-800">
+                    <span>Discount ({CartManager.getAppliedCodeDisplay()})</span>
+                    <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
                 <div className="mb-1 flex justify-between text-xl font-bold">
-                  <span className="text-ink">Total:</span>
+                  <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                <p className="text-sm text-ink/75 mb-3">{freeTest ? FREE_CHECKOUT_NOTE : '* 3.6% processing fee will be added at checkout'}</p>
-                <div className="mb-3">
-                  <p className="text-sm text-ink/75">
-                    Want to avoid fees? Pay via Zelle or check — email us at{' '}
-                    <a href="mailto:theacappellaworkshop@gmail.com" className="text-brand hover:underline">
-                      theacappellaworkshop@gmail.com
-                    </a>
-                  </p>
-                </div>
+                <p className="text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout'}</p>
+                <p className="mb-3 text-sm text-ink/75">
+                  {zelle ? 'Paying by check?' : 'Zelle or check?'}{' '}
+                  <a href="mailto:theacappellaworkshop@gmail.com" className="inline-block py-1 font-bold text-brand hover:underline">Email us</a>
+                </p>
                 <div className="space-y-3">
                   {/* The bar along the bottom has this button too. */}
                   {hasBar ? null : !formSubmitted ? (
@@ -1308,7 +1306,7 @@ export default function Register() {
                        'Proceed to Checkout'}
                     </Button>
                   )}
-                  <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>
+                  {cartItems.length > 1 && <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>}
                 </div>
               </div>
             </StickyPanel>
@@ -1351,31 +1349,20 @@ export default function Register() {
             </div>
             <div className="p-4 space-y-4">
               {/* Cart Items */}
-              <div className="space-y-3">
+              <div className="divide-y divide-line">
                 {cartItems.map(item => (
-                  <div key={item.weekId} className="flex justify-between items-start text-sm bg-mist rounded-lg p-3 border border-line">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-ink/85 text-base font-medium">{item.label}</span>
-                        {item.location && (
-                          <span className="text-sm px-2 py-1 rounded bg-white text-brand-second border border-line">
-                            {item.location}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm px-2 py-1 rounded bg-white text-ink/75">
-                          {item.paymentType === 'deposit' ? 'Deposit' : 'Full Payment'}
-                        </span>
-                        <span className="text-ink/85 font-medium">${item.price}</span>
-                      </div>
+                  <div key={item.weekId} className="flex items-center gap-3 py-2 first:pt-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold">{item.label}</p>
+                      <p className="text-base text-ink/75">{item.paymentType === 'deposit' ? 'Deposit' : 'Full payment'}</p>
                     </div>
+                    <span className="font-bold tabular-nums">${item.price}</span>
                     <button
                       onClick={() => {
                         removeWeekFromCart(item.weekId);
                         if (cartItems.length === 1) setShowMobileCart(false);
                       }}
-                      className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded text-ink/70 transition-colors hover:text-red-700"
+                      className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded text-ink/70 transition-colors hover:text-red-700"
                       aria-label={`Remove ${item.label}`}
                     >
                       <X size={16} />
@@ -1389,23 +1376,10 @@ export default function Register() {
               {/* Contact from form - Mobile */}
               {showForm && (
                 <div className="border-t border-line pt-4 space-y-4">
-                  {!formSubmitted ? (
-                    <p className="text-ink/75 text-sm">Complete the registration form to continue.</p>
-                  ) : parentEmail.trim() && childName.trim() && !showManualEntry ? (
-                    <div className="space-y-3">
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-1">
-                        <p className="text-emerald-800 font-medium text-sm">Contact (from form)</p>
-                        {parentName && <p className="text-ink/85 text-sm">Parent: {parentName}</p>}
-                        <p className="text-ink/85 text-sm">Email: {parentEmail}</p>
-                        <p className="text-ink/85 text-sm">Student: {childName}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowManualEntry(true)}
-                        className="w-full py-2 px-4 border border-line rounded text-ink/75 hover:bg-mist-deep text-sm transition-colors"
-                      >
-                        Edit manually
-                      </button>
+                  {!formSubmitted ? null : parentEmail.trim() && childName.trim() && !showManualEntry ? (
+                    <div className="flex items-center gap-3">
+                      <p className="min-w-0 flex-1 break-words text-base"><strong>{childName}</strong><span className="block text-ink/75">{parentEmail}</span></p>
+                      <button type="button" onClick={() => setShowManualEntry(true)} className="px-2 py-2 font-bold text-brand">Edit</button>
                     </div>
                   ) : !showManualEntry ? (
                     <div className="space-y-3">
@@ -1463,22 +1437,16 @@ export default function Register() {
               {/* Total */}
               <div className="sticky bottom-0 -mx-4 !-mb-4 border-t border-line bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
                 {hasDiscount && (
-                  <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex justify-between text-ink/85">
-                      <span>Subtotal:</span>
-                      <span>${cartSubtotal.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-800">
-                      <span>Discount ({CartManager.getAppliedCodeDisplay()}):</span>
-                      <span>-${discountAmount.toFixed(2)}</span>
-                    </div>
+                  <div className="mb-2 flex justify-between text-base text-emerald-800">
+                    <span>Discount ({CartManager.getAppliedCodeDisplay()})</span>
+                    <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-lg font-semibold mb-4">
-                  <span className="text-ink">Total:</span>
+                <div className="flex justify-between text-xl font-bold">
+                  <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
                 </div>
-                
+                <p className="mb-3 text-sm text-ink/75">{freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout'}</p>
                 <Button className="h-12 w-full rounded-lg border-0 bg-brand text-lg font-semibold text-white hover:bg-brand-deep" onClick={nextOnPhone} disabled={isLoading}>
                   {nextLabel}
                 </Button>

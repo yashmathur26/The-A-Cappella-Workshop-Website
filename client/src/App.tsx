@@ -17,6 +17,7 @@ import CampRegistration from "@/pages/camp-registration";
 import Staff from "@/pages/staff";
 import PayBalance from "@/pages/pay-balance";
 import FindSignup from "@/pages/find-signup";
+import PayZelle from "@/pages/pay-zelle";
 import FinishAccount from "@/pages/finish-account";
 import Status from "@/pages/status";
 import Login from "@/pages/login";
@@ -144,6 +145,7 @@ function Router() {
         <Route path="/camp-registration"><RegisterGate><CampRegistration /></RegisterGate></Route>
         <Route path="/register"><RegisterGate><CampRegistration /></RegisterGate></Route>
         <Route path="/pay-balance" component={PayBalance} />
+        <Route path="/pay-zelle" component={PayZelle} />
         <Route path="/find-signup" component={FindSignup} />
         <Route path="/finish-account" component={FinishAccount} />
         <Route path="/success" component={Status} />

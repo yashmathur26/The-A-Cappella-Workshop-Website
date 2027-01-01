@@ -114,7 +114,8 @@ function ExpensesSheet({ year }: { year: number }) {
     <section className="mt-12">
       <h2 className="text-2xl font-black text-brand">Expenses sheet</h2>
       <p className="mt-3">The website fills in the tracker sheet by itself: who signed up for each week, card payments, and which forms are done.</p>
-      <p className="mt-2"><strong>Zelle, checks and PayPal:</strong> the website can't see these. On the week's tab, set Payment Status and Payment Method, and type the amount under Net.</p>
+      <p className="mt-2"><strong>Zelle:</strong> payments that match a family are added by themselves. The Zelle page shows any that need a look.</p>
+      <p className="mt-2"><strong>Checks and PayPal:</strong> the website can't see these. On the week's tab, set Payment Status and Payment Method, and type the amount under Net.</p>
       <p className="mt-2"><strong>To cancel someone:</strong> set their Payment Status to CANCELLED. If you delete their row, the website adds it back.</p>
       <p role="status" className="mt-4 font-bold">{state}</p>
       {data.notes.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5">{data.notes.map((n) => <li key={n}>{n}</li>)}</ul>}

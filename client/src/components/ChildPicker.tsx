@@ -21,7 +21,6 @@ export function readChildCount(): ChildCount {
 }
 export const saveChildCount = ({ total, done }: ChildCount) => (total > 1 && done < total ? sessionStorage.setItem(COUNT, `${total}/${done}`) : sessionStorage.removeItem(COUNT));
 
-export const ANY_TIME = "You can also sign up another child any time. Just sign in and go to Register.";
 
 type Props = {
   count: ChildCount; onCount: (count: ChildCount) => void;
@@ -43,7 +42,7 @@ export function ChildChooser({ count, onCount, campers, picked, onPick, name, cl
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-4">
-        <p className="font-bold leading-snug text-brand">How many children are you signing up?</p>
+        <p className="font-bold leading-snug text-brand">How many children?</p>
         <div role="group" aria-label="Number of children" className="flex shrink-0 items-center overflow-hidden rounded-lg border border-line">
           <button type="button" className={step} aria-label="One fewer child" disabled={total <= done + 1} onClick={() => onCount({ total: total - 1, done })}><Minus size={16} /></button>
           <span aria-live="polite" className="w-6 text-center text-lg font-black tabular-nums text-brand">{total}</span>
@@ -72,11 +71,11 @@ export function ChildChooser({ count, onCount, campers, picked, onPick, name, cl
         </fieldset>
       )}
 
-      <p className="mt-3 break-words text-sm leading-relaxed text-ink/75">
-        {total > 1 ? (
-          <><strong className="text-brand">Child {done + 1} of {total}{name && `: ${name}`}.</strong> {done + 1 < total ? `Pay for ${name || "this child"}, then child ${done + 2}'s sign-up comes right after.` : "This is the last one."}</>
-        ) : ANY_TIME}
-      </p>
+      {total > 1 && (
+        <p className="mt-3 break-words text-base text-ink/75">
+          <strong className="text-brand">Child {done + 1} of {total}{name && `: ${name}`}.</strong> {done + 1 < total ? `Child ${done + 2} comes after you pay.` : "This is the last one."}
+        </p>
+      )}
     </div>
   );
 }

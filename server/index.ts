@@ -243,6 +243,7 @@ if (stripe) {
 
 // Long lists of promo codes or staff.
 app.use("/api/admin/settings", express.json({ limit: "1mb" }));
+app.use("/api/zelle/emails", express.json({ limit: "500kb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 

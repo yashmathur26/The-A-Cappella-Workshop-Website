@@ -97,6 +97,29 @@ export function readWeekTab(tab: Tab): WeekTab | null {
   return { tab, col, head, total, people };
 }
 
+/**
+ * A Zelle payment for one row: added to what's there, like a person would type it.
+ * Returns why not, in plain words, when the row can't take it. `code` is the promo
+ * code they used, and `email` the account they paid from, so it shows up there.
+ */
+export function addZelle({ tab, col }: WeekTab, row: WeekRow, { cents, full, code = "", email = "" }: { cents: number; full: boolean; code?: string; email?: string }): SheetRequest[] | string {
+  if (row.status === "CANCELLED") return `${row.name} is marked CANCELLED on the ${tab.title} tab. Change that first if they're coming after all.`;
+  const before = Number(row.net.replace(/[$,\s]/g, "") || 0);
+  if (!Number.isFinite(before)) return `Net for ${row.name} on the ${tab.title} tab isn't a number. Fix that first.`;
+  if (col.method < 0 || col.net < 0) return `The ${tab.title} tab needs a "Payment Method" and a "Net" column.`;
+  // OVERDUE and INVOICE SENT stay after a deposit: with a method filled in, they already mean "deposit paid".
+  const status = full ? (row.status === "FINANCIAL AID" ? row.status : "FULL PAID") : ["", "NOT PAID"].includes(row.status) ? "DEPOSIT PAID" : row.status;
+  const typedCode = col.code >= 0 ? text(tab.rows[row.at][col.code]) : "";
+  const method = /zelle/i.test(row.method) ? row.method : [row.method, "Zelle"].filter(Boolean).join(", ");
+  return [
+    ...(status !== row.status ? [put(tab.id, row.at, col.status, value(status))] : []),
+    ...(method !== row.method ? [put(tab.id, row.at, col.method, value(method))] : []),
+    put(tab.id, row.at, col.net, value(Math.round(before * 100 + cents) / 100)),
+    ...(code && col.code >= 0 && !typedCode.toLowerCase().includes(code.toLowerCase()) ? [put(tab.id, row.at, col.code, value([typedCode, code].filter(Boolean).join(", ")))] : []),
+    ...(email && col.email >= 0 && !row.emails.includes(email) ? [put(tab.id, row.at, col.email, value([...row.emails, email].join(", ")))] : []),
+  ];
+}
+
 // --- Names of tabs -------------------------------------------------------
 
 const plain = (s: string) => s.toLowerCase().replace(/[–—]/g, "-").replace(/\s*-\s*/g, "-").replace(/\s+/g, " ").trim();

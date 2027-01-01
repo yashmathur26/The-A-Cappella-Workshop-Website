@@ -9,7 +9,7 @@ import { campYear, locationsWithoutForm, weekLabel, type CampsSetting, type Form
 import { healthFacts } from "@shared/parent-forms";
 import { getParent, isAdmin, requireParent, sameOrigin, type Parent } from "./auth";
 import { CantRemind, reminderHistory, remindersAbout, reminderStatus, remindNow } from "./reminders";
-import { adminLinks, loadPeople, loadStudents } from "./admin-data";
+import { adminLinks, loadEveryone, loadPeople, loadStudents } from "./admin-data";
 import { isOurImage, listEdits, memoryImage, publicEdits, removeEdit, saveEdit, saveImage } from "./site-content";
 import { codeUses } from "./promo-codes";
 import { limitPerVisitor } from "./rate-limit";
@@ -21,6 +21,7 @@ import { isAccountPreview } from "./preview-accounts";
 import { signupCounts, updateWeekCounts } from "./week-counts";
 import { listProblems, markProblem, recordProblem } from "./site-problems";
 import { dbAsParent, dbAsServer } from "./supabase";
+import { CantSave, confirmZelle, ignoreZelle, listZelle, parentNames, partsSchema, saveZelleTo, toSchema } from "./zelle";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String((err as any)?.message ?? err));
 
@@ -162,6 +163,37 @@ export function registerAdminRoutes(app: Express, source: AdminSource, whoIs: (r
   api.post("/expenses", route("update the expenses sheet", async (req, res) => {
     await updateExpenses();
     res.json(expensesStatus(yearOf(req) ?? campYear()));
+  }));
+  api.get("/zelle", route("load Zelle payments", async (req, res) => {
+    const year = yearOf(req) ?? campYear();
+    const { students } = await source.students(req, res, false, year);
+    // Parents' names from the forms and card payments, by email.
+    const onRecord = parentNames(stripe && !isAccountPreview() ? (await loadEveryone(stripe, false)).data.people : []);
+    const nameOf = new Map(students.map((s) => [s.id, s.account?.parentName ?? ""]));
+    res.json(await listZelle(year, students, (s) => [nameOf.get(s.id) ?? "", ...onRecord(s)].filter(Boolean)));
+  }));
+  api.post("/zelle", route("save that payment", async (req, res) => {
+    const id = String(req.body?.id ?? "");
+    try {
+      if (req.body?.ignore !== undefined) await ignoreZelle(id, req.body.ignore === true, me(res));
+      else {
+        const parts = partsSchema.safeParse(req.body?.parts);
+        if (!parts.success) return res.status(400).json({ message: "Choose who it's for, and how much." });
+        // So a copy of the site on somebody's computer never changes the real sheet.
+        if (process.env.NODE_ENV === "development" && !isAccountPreview()) return res.status(400).json({ message: "This only works on the live website." });
+        await confirmZelle(id, parts.data, (await source.students(req, res, true, null)).students, me(res));
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      if (!(err instanceof CantSave)) throw err;
+      res.status(400).json({ message: err.message });
+    }
+  }));
+  api.post("/zelle/to", route("save that", async (req, res) => {
+    const to = toSchema.safeParse(req.body);
+    if (!to.success) return res.status(400).json({ message: to.error.issues[0].message });
+    await saveZelleTo(to.data);
+    res.json({ ok: true });
   }));
   api.get("/links", (_req, res) => { res.json(source.links()); });
 

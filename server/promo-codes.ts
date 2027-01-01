@@ -6,6 +6,7 @@ import { loadSessions } from "./balance";
 import { isAccountPreview } from "./preview-accounts";
 import { testSessions } from "./test-checkout";
 import { promoCodes } from "./site-settings";
+import { zelleCodeUses } from "./zelle";
 
 type Use = { code: string; at: number; summer: number };
 
@@ -25,6 +26,7 @@ async function loadUses(stripe: Stripe | null, maxAgeMs: number): Promise<Use[]>
   const uses = (isAccountPreview() || !stripe ? testSessions() : await loadSessions(stripe))
     .map((s) => ({ code: (s.metadata?.appliedCode || s.metadata?.promoCode || "").trim().toUpperCase(), at: s.created * 1000, summer: summerOf(s.metadata?.items_json) }))
     .filter((u) => u.code);
+  for (const u of await zelleCodeUses()) uses.push({ code: u.code, at: u.at, summer: Math.max(0, ...u.weekIds.map((id) => seasonOf(id, ""))) });
   cache = { uses, at: Date.now() };
   return uses;
 }

@@ -64,7 +64,7 @@ export default function Home() {
             <div className="wrap pb-7 lg:pb-10">
               <h1 className="display title-wipe -ml-[0.22em] text-[2.1rem] sm:text-6xl lg:text-7xl">
                 <span className="title-label">
-                  {locationData[currentLocation].name} <br />A&nbsp;Cappella Workshop
+                  The A&nbsp;Cappella <br />Workshop
                 </span>
               </h1>
             </div>

@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { zelleHolds } from "./zelle";
 import { campToday, campYear, isRegistrationOpen } from "@shared/site-settings";
 import { groupStudents, loadEveryone } from "./admin-data";
 import { normalizeChildName, safeParseArray, sessionEmail } from "./balance";
@@ -76,6 +77,11 @@ async function countNow(stripe: Stripe, maxAgeMs = FULL_MAX_AGE_MS) {
     }
   }
   const held = new Map<string, Set<string>>();
+  // Families who chose Zelle and haven't paid yet.
+  for (const h of await zelleHolds()) {
+    const key = keyOf(h.email, h.childName, h.weekId);
+    if (!base.holders.has(key) && !added.has(key)) held.set(h.weekId, (held.get(h.weekId) ?? new Set()).add(key));
+  }
   for (const s of sessions) {
     if (s.status !== "open" || s.expires_at * 1000 <= Date.now()) continue;
     for (const { weekId, key } of spotsIn(s)) if (!base.holders.has(key) && !added.has(key)) held.set(weekId, (held.get(weekId) ?? new Set()).add(key));

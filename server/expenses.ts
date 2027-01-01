@@ -46,15 +46,29 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
     const back = charge?.amount_refunded ?? 0;
     const refunded = tuition > 0 && back >= tuition;
     const net = free || !s.amount_total ? 0 : fee ? fee.net - back : null;
+    const shares = net === null ? null : splitCents(net, tuition ? amounts : items.map(() => 1));
     items.forEach((item, n) => {
       const key = `${sessionEmail(s)}|${normalizeChildName(item.child_name || item.student_name || md.childName)}|${item.week_id}`;
       const level: Level = refunded ? "none" : !isBalance && item.payment_type === "deposit" ? "deposit" : "full";
-      const mine = net === null ? null : (net * (tuition ? amounts[n] / tuition : 1 / items.length)) / 100;
+      const mine = shares && shares[n] / 100;
       const code = String(md.appliedCode || md.promoCode || md.referralName || "").trim();
       cards.set(key, addCards(cards.get(key), { level, net: mine, refunded, codes: code ? [code] : [] }));
     });
   }
   return cards;
+}
+
+/** Shares whole cents out by weight, so the parts add up to exactly what came in. */
+export function splitCents(total: number, weights: number[]): number[] {
+  const all = weights.reduce((a, b) => a + b, 0);
+  let sofar = 0, given = 0;
+  return weights.map((w) => {
+    sofar += w;
+    const upTo = Math.round((total * sofar) / all);
+    const mine = upTo - given;
+    given = upTo;
+    return mine;
+  });
 }
 
 function addCards(a: Card | undefined, b: Card): Card {
@@ -264,6 +278,14 @@ export async function updateExpenses(): Promise<void> {
   while (running) await running;
   running = run().catch((err) => console.error("[expenses]", err instanceof Error ? err.message : err)).finally(() => { running = null; });
   await running;
+}
+
+/** Anything else that writes to a sheet waits its turn here, so rows can't move while it's working. */
+export async function withSheets<T>(work: () => Promise<T>): Promise<T> {
+  while (running) await running;
+  const job = work();
+  running = job.then(() => {}, () => {}).finally(() => { running = null; });
+  return job;
 }
 
 /** Something just changed. Waits a little, so a sign-up and its payment go in together and Google and Stripe have caught up. */

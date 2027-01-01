@@ -1,4 +1,4 @@
-// Teacher / TA roster for the Lexington A Cappella Workshop, organized by week.
+// Teacher / TA roster for The A Cappella Workshop, organized by week.
 // Structure (who teaches/TAs which week) is editorial and lives here.
 //
 // Photos and full names are DATA-DRIVEN so uploads flow in automatically:

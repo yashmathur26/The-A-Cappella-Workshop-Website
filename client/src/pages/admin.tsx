@@ -13,6 +13,7 @@ import { PromoCodes } from "@/components/admin/PromoCodes";
 import { summers, useSettings } from "@/components/admin/settings";
 import { Weeks } from "@/components/admin/Weeks";
 import { FormLinks } from "@/components/admin/FormLinks";
+import { useZelle, Zelle, zelleToDo } from "@/components/admin/Zelle";
 import { FaqList, GalleryList, StaffList } from "@/components/admin/PageLists";
 import { FormError } from "@/components/ui/field";
 import { startEditing } from "@/lib/edit-mode";
@@ -20,7 +21,7 @@ import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
 
 /** Each summer has its own page, so sign-ups and payments never mix. The rest is shared by every summer. */
-const SUMMER_TABS = [["home", "Overview"], ["students", "Students"], ["weeks", "Weeks & prices"], ["forms", "Forms"]] as const;
+const SUMMER_TABS = [["home", "Overview"], ["students", "Students"], ["zelle", "Zelle"], ["weeks", "Weeks & prices"], ["forms", "Forms"]] as const;
 const SITE_TABS = [["codes", "Promo codes"], ["people", "Accounts"], ["problems", "Problems"], ["website", "Edit website"], ["access", "Admins & links"]] as const;
 type SiteTab = (typeof SITE_TABS)[number][0];
 type Tab = (typeof SUMMER_TABS)[number][0] | SiteTab;
@@ -76,6 +77,7 @@ function Overview({ year, go }: { year: number; go: (tab: Tab) => void }) {
   const students = useStudents(year);
   const settings = useSettings();
   const problems = useProblems();
+  const zelle = zelleToDo(useZelle(year).data);
   const all = students.data?.students;
   const owing = all?.filter((s) => s.weeks.some((w) => w.dueCents > 0));
   const unpaid = all?.filter((s) => s.weeks.length > 0 && s.weeks.every((w) => w.status === "form_only"));
@@ -98,6 +100,7 @@ function Overview({ year, go }: { year: number; go: (tab: Tab) => void }) {
     [unset.length, `No registration form yet${SHOWN_LOCATIONS.length > 1 ? ` for ${unset.map((l) => l.name).join(" and ")}` : ""}`, "forms"],
     [forms && !forms[year]?.tracker ? 1 : 0, `No tracker sheet for ${year} yet, so families paying by Zelle or check won't show here`, "forms"],
     [open?.length, `${plural(open?.length ?? 0, "problem")} on the website to look at`, "problems"],
+    [zelle.length, `${plural(zelle.length, "Zelle payment needs", "Zelle payments need")} your help`, "zelle"],
     [owing?.length, `${plural(owing?.length ?? 0, "student still owes", "students still owe")} money`, "students"],
     [disagree?.length, `${plural(disagree?.length ?? 0, "student")} marked FULL PAID on the tracker sheet, but Stripe only shows a deposit`, "students"],
     [unpaid?.length, `${plural(unpaid?.length ?? 0, "student")} filled in the form but ${unpaid?.length === 1 ? "hasn't" : "haven't"} paid`, "students"],
@@ -590,6 +593,7 @@ export default function Admin() {
           <Fragment key={year}>
             {tab === "home" && <Overview year={year} go={go} />}
             {tab === "students" && <Students year={year} />}
+            {tab === "zelle" && <Zelle year={year} />}
             {tab === "weeks" && <Weeks year={year} onForms={() => go("forms")} />}
             {tab === "forms" && <FormLinks year={year} />}
           </Fragment>

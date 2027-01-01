@@ -8,6 +8,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
 import { CartManager } from "@/lib/cart";
+import { useZelleOn, useZelleOrders } from "@/lib/zelle";
 import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
@@ -44,11 +45,13 @@ function Week({ week }: { week: DashboardEnrollment }) {
   const [error, setError] = useState("");
   const paid = week.balanceDueCents === 0;
 
-  const pay = async () => {
+  const zelle = useZelleOn();
+
+  const pay = async (payWith?: "zelle") => {
     setBusy(true);
     setError("");
     try {
-      const { url } = await api("POST", "/api/balance-checkout", { itemIds: [week.balanceItemId] });
+      const { url } = await api("POST", "/api/balance-checkout", { itemIds: [week.balanceItemId], payWith });
       window.location.assign(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't open checkout. Please try again.");
@@ -68,10 +71,11 @@ function Week({ week }: { week: DashboardEnrollment }) {
           <p className="font-bold text-brand-third">Paid in full</p>
         ) : (
           <div className="w-full text-center sm:w-72">
-            <button type="button" onClick={pay} disabled={busy} className="btn w-full">
+            <button type="button" onClick={() => void pay()} disabled={busy} className="btn w-full">
               {busy ? "Opening checkout…" : `Pay ${dollars(week.balanceDueCents)} balance`}
             </button>
             <p className="mt-2 text-sm text-ink/75">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
+            {zelle && <button type="button" onClick={() => void pay("zelle")} disabled={busy} className="px-3 py-1.5 text-sm text-ink/75 underline">Can't pay by card? Use Zelle</button>}
           </div>
         )}
       </div>
@@ -375,6 +379,7 @@ export default function Dashboard() {
 
   const campers = data?.campers ?? [];
   const names = data?.formNames ?? [];
+  const { data: zelleOrders } = useZelleOrders(undefined, Boolean(data));
   const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, names).length) : undefined) ?? campers[0];
 
   return (
@@ -395,6 +400,12 @@ export default function Dashboard() {
           <strong>Payment received.</strong> Stripe will email your receipt.
         </p>
       )}
+      {zelleOrders?.map((o) => (
+        <div key={o.id} className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-mist px-5 py-4">
+          <p className="text-lg"><strong className="text-brand">Waiting for your Zelle payment.</strong> {dollars(o.cents)} for {o.childName}, {o.weeks.map((w) => w.label).join(" and ")}</p>
+          <Link href={`/pay-zelle?id=${o.id}`} className="btn !px-5 !py-3">How to pay</Link>
+        </div>
+      ))}
       {data?.stale && (
         <p role="status" className="mt-6 rounded-lg bg-mist px-5 py-4 text-lg">
           We couldn't check for new payments just now, so these amounts may be out of date.
