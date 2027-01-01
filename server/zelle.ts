@@ -125,7 +125,7 @@ export async function saveZelleTo(to: ZelleTo): Promise<void> {
 type Order = {
   id: string; /** What goes in the note: the student's name, like "AVA EXAMPLE", or "2 AVA EXAMPLE" when another family has one too. Older ones are like "K7M4". */ code: string; /** The account it belongs to first, then what was typed on the form. */ emails: string[];
   /** From their account and the form. */ parents: string[];
-  childName: string; weeks: { weekId: string; label: string; childName: string; cents: number; full: boolean }[];
+  childName: string; weeks: { weekId: string; label: string; childName: string; cents: number; full: boolean; /** The real price of a practice week. */ worth?: number }[];
   cents: number; promo: string; balance: boolean; practice: boolean; at: string;
   /** Worked out, not saved: another family has a student with this name. */ shared?: boolean;
 };
@@ -153,10 +153,10 @@ export async function ordersNow() {
   return all;
 }
 
-/** Practice weeks are free, so trying this out asks for $1 in all. */
-function practicePrices<T extends { cents: number }>(weeks: T[]): T[] {
+/** Practice weeks are free, so trying this out asks for $1 in all. The sheet still gets the real price. */
+function practicePrices(weeks: Order["weeks"]): Order["weeks"] {
   const each = Math.floor(100 / weeks.length);
-  return weeks.map((w, i) => ({ ...w, cents: i ? each : 100 - each * (weeks.length - 1) }));
+  return weeks.map((w, i) => ({ ...w, worth: w.cents, cents: i ? each : 100 - each * (weeks.length - 1) }));
 }
 
 /** Pressing the button again for the same thing opens the same page. Gives the page's id. */
@@ -197,11 +197,6 @@ const HOLD_MS = 3 * 24 * 60 * 60_000;
 export async function zelleHolds(): Promise<{ weekId: string; email: string; childName: string }[]> {
   return (await ordersNow()).filter((o) => !o.order.balance && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
     .flatMap((o) => o.order.weeks.map((w) => ({ weekId: w.weekId, email: o.order.emails[0], childName: o.order.childName })));
-}
-/** Everyone who chose Zelle for a new week and hasn't paid. They aren't on the expenses sheet yet. */
-export async function zelleWaiting(): Promise<StudentWeek[]> {
-  return (await ordersNow()).filter((o) => !o.paid && !o.order.balance)
-    .flatMap(({ order: o }) => o.weeks.map((w) => ({ weekId: w.weekId, name: w.childName, emails: o.emails })));
 }
 /** Promo codes used on paid Zelle sign-ups, for codes with a limit. */
 export async function zelleCodeUses(): Promise<{ code: string; at: number; weekIds: string[] }[]> {
@@ -389,7 +384,7 @@ const SAVING_MS = 3 * 60_000;
 
 export const partsSchema = z.array(z.object({ student: z.string().min(1).max(500), weekId: z.string().min(1).max(100), cents: z.number().int().positive(), full: z.boolean() })).min(1).max(8);
 export type WantedPart = z.infer<typeof partsSchema>[number];
-type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; full: boolean; code?: string; email?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
+type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; /** What goes on the sheet, when practicing. */ worth?: number; full: boolean; code?: string; email?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
 
 /** Types it onto the week tabs: all the parts, or none of them. */
 export async function writeToSheet(parts: SheetPart[], year: number): Promise<void> {
@@ -398,7 +393,7 @@ export async function writeToSheet(parts: SheetPart[], year: number): Promise<vo
   const requests: SheetRequest[] = [];
   try {
     const all = await sheetsApi.listTabs(id);
-    for (const { student, week, expect, ...payment } of parts) {
+    for (const { student, week, expect, worth, ...payment } of parts) {
       const setting = settings.camps.weeks.find((w) => w.id === (week.onSheet?.movedToId ?? week.weekId));
       const info = setting && findWeekTab(all, setting);
       const view = info && readWeekTab((await sheetsApi.readTabs(id, [info]))[0]);
@@ -410,7 +405,7 @@ export async function writeToSheet(parts: SheetPart[], year: number): Promise<vo
       if (rows.length > 1) throw new CantSave(`${student.name} is on the ${view.tab.title} tab more than once, so type this one in yourself.`);
       // The row itself has the last word: what was loaded before can be out of date, and nothing may be counted twice.
       if (expect && levelOf(rows[0]) !== expect) throw new CantSave(`${student.name} is marked as paid on the ${view.tab.title} tab already, so this may be a second payment.`);
-      const change = addZelle(view, rows[0], payment);
+      const change = addZelle(view, rows[0], { ...payment, cents: worth ?? payment.cents });
       if (typeof change === "string") throw new CantSave(change);
       requests.push(...change);
     }
@@ -503,8 +498,10 @@ export async function confirmZelle(emailId: string, wanted: WantedPart[], studen
     const week = student?.weeks.find((w) => w.weekId === p.weekId);
     if (!student || !week) throw new CantSave("That student or week isn't on record any more. Reload the page.");
     const theirs = orders.filter((o) => student.emails.some((e) => o.order.emails.includes(e)));
-    const order = theirs.find((o) => !o.paid && o.order.weeks.some((w) => w.weekId === p.weekId && samePerson(student, { name: w.childName, emails: o.order.emails })))?.order;
-    return { student, week, cents: p.cents, full: p.full, code: order?.promo, email: theirs[0]?.order.emails[0] };
+    const weekOf = (o: Order) => o.weeks.find((w) => w.weekId === p.weekId && samePerson(student, { name: w.childName, emails: o.emails }));
+    const order = theirs.find((o) => !o.paid && weekOf(o.order))?.order;
+    const asked = order && weekOf(order);
+    return { student, week, cents: p.cents, worth: asked?.cents === p.cents ? asked.worth : undefined, full: p.full, code: order?.promo, email: theirs[0]?.order.emails[0] };
   });
   await record(row, parts, by);
 }
@@ -557,7 +554,7 @@ async function settle(stripe: Stripe | null) {
       const found = order.weeks.map((w) => ({ w, ...studentFor(order, w, students) }));
       // Not if they've paid some other way since.
       if (found.every((f) => f.student && f.week && (order.balance ? f.week.dueCents > 0 : f.week.status === "form_only"))) {
-        parts = found.map((f) => ({ student: f.student!, week: f.week!, cents: f.w.cents, full: f.w.full, code: order.promo, email: order.emails[0] }));
+        parts = found.map((f) => ({ student: f.student!, week: f.week!, cents: f.w.cents, worth: f.w.worth, full: f.w.full, code: order.promo, email: order.emails[0] }));
         break;
       }
     }

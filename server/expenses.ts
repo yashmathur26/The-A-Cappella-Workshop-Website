@@ -14,9 +14,9 @@ import { formNames } from "./google-forms";
 import { changeSheet, listTabs, readTabs, SheetAccessError, sheetsAccount, spreadsheetId, type SheetRequest } from "./google-sheets";
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { recordProblem } from "./site-problems";
+import { practiceAmounts } from "./test-checkout";
 import { allFormLinks, freshSettings } from "./site-settings";
 import { updateWeekCounts } from "./week-counts";
-import { zelleWaiting } from "./zelle";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
 
 /**
@@ -48,10 +48,13 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
     const refunded = tuition > 0 && back >= tuition;
     const net = free || !s.amount_total ? 0 : fee ? fee.net - back : null;
     const shares = net === null ? null : splitCents(net, tuition ? amounts : items.map(() => 1));
+    // Practice weeks charge nothing, so they show what would have come in.
+    const practice = items.map((_, n) => practiceAmounts(md)[n] ?? 0);
+    const wouldBe = splitCents(afterCardFees(practice.reduce((a, b) => a + b, 0)), practice);
     items.forEach((item, n) => {
       const key = `${sessionEmail(s)}|${normalizeChildName(item.child_name || item.student_name || md.childName)}|${item.week_id}`;
       const level: Level = refunded ? "none" : !isBalance && item.payment_type === "deposit" ? "deposit" : "full";
-      const mine = shares && shares[n] / 100;
+      const mine = shares && (shares[n] + wouldBe[n]) / 100;
       const code = String(md.appliedCode || md.promoCode || md.referralName || "").trim();
       cards.set(key, addCards(cards.get(key), { level, net: mine, refunded, codes: code ? [code] : [] }));
     });
@@ -59,9 +62,16 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
   return cards;
 }
 
+/** What's left of a card payment: our 3.6% is added, then Stripe takes 2.9% and 30 cents. */
+export function afterCardFees(cents: number): number {
+  if (!cents) return 0;
+  const charged = cents + Math.round(cents * 0.036);
+  return charged - Math.round(charged * 0.029 + 30);
+}
+
 /** Shares whole cents out by weight, so the parts add up to exactly what came in. */
 export function splitCents(total: number, weights: number[]): number[] {
-  const all = weights.reduce((a, b) => a + b, 0);
+  const all = weights.reduce((a, b) => a + b, 0) || 1;
   let sofar = 0, given = 0;
   return weights.map((w) => {
     sofar += w;
@@ -234,22 +244,9 @@ const labelOf = (w: CampWeekSetting) => weekLabel(w).replace(/,.*$/, "");
 let stripe: Stripe | null = null;
 
 export type StudentWeek = { weekId: string; name: string; emails: string[] };
-/** Long enough to finish paying, or to choose Zelle, after sending the form. */
-const DECIDING_MS = 60 * 60_000;
-const firstSeen = new Map<string, number>();
-/**
- * Families who chose Zelle go on the sheet when their money comes in. Someone
- * who only just signed up waits an hour, since they may be about to choose it.
- */
-export function holdBack(waiting: StudentWeek[], arrived: StudentWeek[]): Hold {
-  return (s, weekId) => {
-    const isIn = (list: StudentWeek[]) => list.some((x) => x.weekId === weekId && x.emails.some((e) => s.emails.includes(e)) && samePerson(x, s));
-    if (isIn(arrived)) return false;
-    const key = `${s.emails[0] ?? ""}|${normalizeChildName(s.name)}|${weekId}`;
-    if (!firstSeen.has(key)) firstSeen.set(key, Date.now());
-    return isIn(waiting) || Date.now() - firstSeen.get(key)! < DECIDING_MS;
-  };
-}
+/** Nobody goes on a week's tab until they've paid. `arrived`: whose Zelle money just came in, so they need a row for it. */
+export const onlyPaid = (arrived: StudentWeek[]): Hold => (s, weekId) =>
+  !arrived.some((x) => x.weekId === weekId && x.emails.some((e) => s.emails.includes(e)) && samePerson(x, s));
 const status = new Map<number, { at: string | null; problem: string | null; notes: string[] }>();
 let timer: NodeJS.Timeout | null = null;
 let running: Promise<void> | null = null;
@@ -277,13 +274,12 @@ async function run(arrived: StudentWeek[]) {
   if (!ready.length) return;
   try {
     // Without what's typed on the week tabs: planChanges reads those itself.
-    const [data, cards, answers, waiting] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer()), zelleWaiting()]);
-    const hold = holdBack(waiting, arrived);
+    const [data, cards, answers] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer())]);
     // Without every sign-up, someone could look unpaid or missing.
     if (!data.sheet.loaded) throw new Error("a tracker sheet couldn't be read");
     for (const year of ready) {
       try {
-        const { changes, notes } = await syncYear(year, data, cards, answers, false, hold);
+        const { changes, notes } = await syncYear(year, data, cards, answers, false, onlyPaid(arrived));
         status.set(year, { at: new Date().toISOString(), problem: null, notes });
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }
@@ -293,7 +289,7 @@ async function run(arrived: StudentWeek[]) {
   } catch (err) { ready.forEach((year) => failed(year, err)); }
 }
 
-/** One at a time: two at once could both add the same student. `arrived`: whose money just came in, so they go on now. */
+/** One at a time: two at once could both add the same student. `arrived`: whose money just came in, see onlyPaid. */
 export async function updateExpenses(arrived: StudentWeek[] = []): Promise<void> {
   while (running) await running;
   running = run(arrived).catch((err) => console.error("[expenses]", err instanceof Error ? err.message : err)).finally(() => { running = null; });
