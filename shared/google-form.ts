@@ -65,6 +65,8 @@ export function studentNameField(view: FormView): FormField | undefined {
 
 /** First thing wrong with a set of answers, or null. */
 export function checkAnswers(view: FormView, answers: FormAnswers): { id: string; message: string } | null {
+  // Only when signing up. The other forms fill in the name we already have.
+  const student = findField(view, "weeks") && findField(view, "studentName");
   for (const f of view.fields) {
     if (f.kind === "heading") continue;
     const a = answers[f.id];
@@ -76,6 +78,7 @@ export function checkAnswers(view: FormView, answers: FormAnswers): { id: string
     if (values.length + (other !== undefined ? 1 : 0) > 1 && f.kind !== "checkboxes") return bad("Choose one answer");
     if ([...values, other ?? ""].some((v) => v.length > 5000)) return bad("That answer is too long");
     if (f.options.length && values.some((v) => !f.options.includes(v))) return bad("Please choose from the list");
+    if (f === student && values.length && values[0].trim().split(/\s+/).filter((w) => /[a-z\u00C0-\uFFFF]/i.test(w)).length < 2) return bad("Please enter the student's first and last name");
     if (f.kind === "short" && /\bemail\b/i.test(f.title) && values.length && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values[0].trim())) return bad("Enter a valid email address");
   }
   return null;
