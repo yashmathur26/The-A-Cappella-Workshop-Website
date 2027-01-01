@@ -60,12 +60,12 @@ export function ZelleThanks({ id }: { id: string }) {
           {order.arrived ? (
             <>
               <p className="text-xl font-black text-brand">We got your {dollars(order.cents)} payment!</p>
-              <p className="mt-1">{order.paid ? "You're all set. We also sent you an email." : slow ? "Adding it to your account is taking longer than usual. You don't have to wait here. We'll email you when it's done." : "We're adding it to your account now."}</p>
+              <p className="mt-1">{order.paid ? <>You're all set. We also sent an email to <strong className="break-words">{order.email}</strong>. If you don't see it, check your spam folder.</> : slow ? "Adding it to your account is taking longer than usual. You don't have to wait here. We'll email you when it's done." : "We're adding it to your account now."}</p>
             </>
           ) : (
             <>
               <p className="flex items-center justify-center gap-2.5 text-xl font-black text-brand"><Loader2 size={22} className="shrink-0 animate-spin motion-reduce:hidden" aria-hidden /> Checking for your {dollars(order.cents)} payment</p>
-              <p className="mt-1">This usually takes a minute or two. You don't have to wait here. We'll email you when it arrives.</p>
+              <p className="mt-1">This usually takes a minute or two. You don't have to wait here. We'll email <strong className="break-words">{order.email}</strong> when it arrives.</p>
             </>
           )}
         </div>

@@ -181,7 +181,7 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
 /** Who it's for, in capitals, and only letters any bank allows in a note. */
 const noteNameOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" and ").toUpperCase();
 const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
-  id: order.id, code: order.code, noteName: isName(order.code) ? "" : noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, arrived: paid, balance: order.balance, practice: order.practice,
+  id: order.id, code: order.code, noteName: isName(order.code) ? "" : noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, arrived: paid, email: order.emails[0], balance: order.balance, practice: order.practice,
   weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
 });
 /** Only the family it belongs to can open it. */
