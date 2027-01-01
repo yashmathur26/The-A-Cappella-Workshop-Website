@@ -187,17 +187,19 @@ export default function Login() {
                     <Field
                       label="Email" type="email" name="email" inputMode="email" autoCapitalize="none"
                       autoComplete="email" value={email} onChange={setEmail} required
-                      hint={isCheckout ? undefined : "Already registered a camper? Use the email you paid with."}
                     />
                     <FormError>{error}</FormError>
                     <BrandButton type="submit" className="w-full" disabled={busy}>{busy ? "One moment…" : "Email me a code"}</BrandButton>
-                    <p className="text-base text-ink/75">No password needed. If you're new, this makes your account.</p>
                   </form>
                 )}
                 {step === "email" && (
-                  <div className="auth-switch text-base">
-                    <Link href="/find-signup" className="inline-block py-1.5 font-bold text-brand">I forgot which email I used</Link>
-                    <p className="mt-1 text-sm text-ink/75">
+                  <div className="auth-switch text-center text-base">
+                    <p>If you don't have an account, this will create one.<br />No password needed.</p>
+                    <p className="mt-5 border-t border-line pt-5">
+                      Signed up before? Use the same email.{" "}
+                      <Link href="/find-signup" className="inline-block font-bold text-brand underline">Forgot which one?</Link>
+                    </p>
+                    <p className="mt-3 text-sm text-ink/75">
                       By continuing, you agree to our <Link href="/terms" className="underline">Terms</Link> and <Link href="/privacy" className="underline">Privacy Policy</Link>.
                     </p>
                   </div>
