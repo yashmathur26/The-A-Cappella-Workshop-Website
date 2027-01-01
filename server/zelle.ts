@@ -17,14 +17,13 @@ import { recordProblem } from "./site-problems";
 import { allFormLinks } from "./site-settings";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
 import { zelleScript } from "./zelle-script";
-import { ZELLE_WORDS } from "./zelle-words";
 
 /**
  * Zelle payments, read from the bank's emails by a script in the workshop's
  * Gmail, and typed onto the week's tab of the expenses sheet, where Zelle has
  * always been kept. The website does that by itself only when Gmail vouches for
- * the email, the amount is exact, and either the note has the family's code from
- * a "Pay with Zelle" page or the names fit one family and no other. An admin
+ * the email, the amount is exact, and either the note is the one from a
+ * "Pay with Zelle" page or the names fit one family and no other. An admin
  * confirms the rest.
  */
 
@@ -124,23 +123,35 @@ export async function saveZelleTo(to: ZelleTo): Promise<void> {
 // --- "Pay with Zelle" ------------------------------------------------------
 
 type Order = {
-  id: string; /** Each account has one code, the same for everything it pays for. */ code: string; /** The account it belongs to first, then what was typed on the form. */ emails: string[];
+  id: string; /** What goes in the note: the student's name, like "AVA EXAMPLE", or "2 AVA EXAMPLE" when another family has one too. Older ones are like "K7M4". */ code: string; /** The account it belongs to first, then what was typed on the form. */ emails: string[];
   /** From their account and the form. */ parents: string[];
   childName: string; weeks: { weekId: string; label: string; childName: string; cents: number; full: boolean }[];
   cents: number; promo: string; balance: boolean; practice: boolean; at: string;
+  /** Worked out, not saved: another family has a student with this name. */ shared?: boolean;
 };
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ", DIGITS = "23456789"; // none that look alike
-/** How codes looked before they were words, like "K7M4". Those still work, and these are used if the words ever run out. */
-const letterCode = () => [LETTERS, DIGITS, LETTERS, DIGITS].map((from) => from[randomInt(from.length)]).join("");
-const isWord = (code: string) => /^[A-Z]{4}$/.test(code);
-/** An easy word, like "FROG", that no other account has and that isn't anyone's name. */
-function newCode(all: Order[]): string {
-  const used = new Set(all.flatMap((o) => [o.code, ...[o.childName, ...o.parents, ...o.weeks.map((w) => w.childName)].flatMap(wordsOf).map((w) => w.toUpperCase())]));
-  const free = ZELLE_WORDS.filter((w) => !used.has(w));
-  if (free.length) return free[randomInt(free.length)];
-  for (;;) { const code = letterCode(); if (!used.has(code)) return code; }
+const tokens = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f'’`.]/g, "").toUpperCase().match(/[A-Z0-9]+/g) ?? [];
+const isName = (code: string) => code.includes(" ");
+const nameIn = (code: string) => code.replace(/^\d+ /, "");
+const sameFamily = (a: Pick<Order, "emails">, b: Pick<Order, "emails">) => a.emails.some((e) => b.emails.includes(e));
+/** First and last name, with a number in front if another family's student has the same one. */
+function codeFor(order: Order, all: Order[]): string {
+  const name = noteNameOf(order);
+  // One name alone, or one in letters a bank may not allow, isn't enough to go by.
+  if (!isName(name)) for (;;) {
+    const code = [LETTERS, DIGITS, LETTERS, DIGITS].map((from) => from[randomInt(from.length)]).join("");
+    if (!all.some((o) => o.code === code)) return code;
+  }
+  const same = all.filter((o) => isName(o.code) && nameIn(o.code) === name);
+  const ours = same.find((o) => sameFamily(o, order));
+  if (ours) return ours.code;
+  for (let n = 1; ; n++) { const code = n === 1 ? name : `${n} ${name}`; if (!same.some((o) => o.code === code)) return code; }
 }
-const ordersNow = async () => (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
+export async function ordersNow() {
+  const all = (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
+  for (const { order } of all) if (isName(order.code)) order.shared = all.some((o) => isName(o.order.code) && nameIn(o.order.code) === nameIn(order.code) && !sameFamily(o.order, order));
+  return all;
+}
 
 /** Practice weeks are free, so trying this out asks for $1 in all. */
 function practicePrices<T extends { cents: number }>(weeks: T[]): T[] {
@@ -160,16 +171,16 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
     await move(had.row, "new");
     return had.order.id;
   }
-  const code = all.find((o) => o.order.emails[0] === order.emails[0] && isWord(o.order.code))?.order.code ?? newCode([...all.map((o) => o.order), { ...order, code: "", id: "", at: "" }]);
-  const id = randomBytes(10).toString("hex");
-  await addRows("zelle_order", [{ id, detail: { ...order, id, code, at: new Date().toISOString() } }]);
+  const id = randomBytes(10).toString("hex"), at = new Date().toISOString();
+  const code = codeFor({ ...order, id, at, code: "" }, all.map((o) => o.order));
+  await addRows("zelle_order", [{ id, detail: { ...order, id, code, at } }]);
   return id;
 }
 
-/** Who it's for, in capitals like the code, and only letters any bank allows in a note. */
+/** Who it's for, in capitals, and only letters any bank allows in a note. */
 const noteNameOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" and ").toUpperCase();
 const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
-  id: order.id, code: order.code, noteName: noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
+  id: order.id, code: order.code, noteName: isName(order.code) ? "" : noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
   weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
 });
 /** Only the family it belongs to can open it. */
@@ -196,15 +207,16 @@ export async function zelleCodeUses(): Promise<{ code: string; at: number; weekI
 // --- Whose is it? ----------------------------------------------------------
 
 type Student = Pick<AdminStudent, "id" | "name" | "emails" | "weeks">;
-/**
- * A word has to start the note or come right before the child's name, since it
- * could be in a note by chance. The name may be stuck to the end of either kind.
- */
-function hasCode(p: Pick<Stored, "note">, o: Order): boolean {
-  if (!isWord(o.code)) return new RegExp(`(^|[^A-Z0-9])${o.code.split("").join("[ -]?")}(?![0-9])`, "i").test(p.note);
-  const said = p.note.normalize("NFD").replace(/[\u0300-\u036f'’`]/g, "").toUpperCase().match(/[A-Z0-9]+/g) ?? [];
-  const children = o.weeks.map((w) => (wordsOf(w.childName.replace(/['’`]/g, ""))[0] ?? "").toUpperCase()).filter(Boolean);
-  return said[0] === o.code || said.some((word, i) => children.some((name) => word === o.code + name || (word === o.code && said[i + 1] === name)));
+const says = (note: string, name: string) => ` ${tokens(note).join(" ")} `.includes(` ${name} `);
+/** Is this the note from that order's page? */
+function hasCode(p: Pick<Stored, "note" | "sentAt">, o: Order): boolean {
+  // On its own, though the name may be stuck to the end of it.
+  if (!isName(o.code)) return new RegExp(`(^|[^A-Z0-9])${o.code.split("").join("[ -]?")}(?![0-9])`, "i").test(p.note);
+  // The same name could be on a payment from an earlier summer.
+  if (Date.parse(p.sentAt) < Date.parse(o.at) - RECENT_MS) return false;
+  // A number only counts at the start, since "week 2" could be in front of a name.
+  if (/^\d/.test(o.code)) return `${tokens(p.note).join(" ")} `.startsWith(`${o.code} `);
+  return !o.shared && says(p.note, o.code);
 }
 const lastOf = (words: string[]) => (words.length > 1 ? words[words.length - 1] : "");
 
@@ -217,21 +229,23 @@ function nameScore(p: Pick<Stored, "payer" | "note">, childName: string, parents
 }
 
 /**
- * What this was expected for: the family's code and the exact amount, or no code
- * but the exact amount and a name that fits them and nobody else who's waiting.
- * More than one only when the same family owes that amount twice: a child named
- * in the note comes first, then whichever they chose first.
+ * What this was expected for: the note from the page and the exact amount, or
+ * another note but the exact amount and a name that fits them and nobody else
+ * who's waiting. More than one only when the same family owes that amount twice:
+ * a child named in the note comes first, then whichever they chose first.
  */
-function ordersFor(p: Stored, all: Order[], waiting: Order[]): Order[] {
+export function ordersFor(p: Stored, all: Order[], waiting: Order[]): Order[] {
   const exact = waiting.filter((o) => o.cents === p.cents);
-  if (waiting.some((o) => hasCode(p, o))) {
+  if (all.some((o) => hasCode(p, o))) {
     const named = (o: Order) => Math.max(...o.weeks.map((w) => nameScore({ payer: "", note: p.note }, w.childName, [])));
     // A note that names one child is never used for another one.
     const names = all.some((o) => hasCode(p, o) && named(o));
-    return exact.filter((o) => hasCode(p, o) && (!names || named(o))).sort((a, b) => named(b) - named(a) || a.at.localeCompare(b.at));
+    return exact.filter((o) => hasCode(p, o) && (!names || named(o))).sort((a, b) => named(b) - named(a) || b.code.length - a.code.length || a.at.localeCompare(b.at));
   }
+  // Two families have this name and the number was left out, so the sender has to be a parent too.
+  const enough = all.some((o) => o.shared && says(p.note, nameIn(o.code))) ? 110 : 1;
   const fits = exact.filter((o) => Date.parse(p.sentAt) > Date.parse(o.at) - RECENT_MS)
-    .map((o) => ({ o, score: Math.max(...o.weeks.map((w) => nameScore(p, w.childName, o.parents))) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+    .map((o) => ({ o, score: Math.max(...o.weeks.map((w) => nameScore(p, w.childName, o.parents))) })).filter((x) => x.score >= enough).sort((a, b) => b.score - a.score);
   return fits.length && fits[0].score !== fits[1]?.score ? [fits[0].o] : [];
 }
 
@@ -283,7 +297,7 @@ export function guess(p: Pick<Stored, "payer" | "cents" | "note">, students: Stu
   return { parts: [part(best, p.cents)], already: byZelle(best.w) && best.w.paidCents >= p.cents, sure: best.who >= 50 && best.amount >= 15 };
 }
 
-/** With a family's code in the note, only their own children are looked at, whoever sent it. */
+/** With the note from a family's page, only their own children are looked at, whoever sent it. */
 function guessFor(p: Stored, students: Student[], parentsOf: (s: Student) => string[], orders: Order[]) {
   const emails = orders.filter((o) => hasCode(p, o)).flatMap((o) => o.emails);
   return emails.length ? guess(p, students.filter((s) => s.emails.some((e) => emails.includes(e))), () => [p.payer]) : guess(p, students, parentsOf);

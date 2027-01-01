@@ -212,7 +212,7 @@ export function Zelle({ year }: { year: number }) {
                 <ul className="mt-4 border-t border-line">
                   {data.waiting.map((w) => (
                     <li key={w.id} className="flex flex-wrap justify-between gap-x-6 border-b border-line py-3">
-                      <span className="min-w-0 break-words"><strong>{w.name}</strong>, {w.weeks}<span className="block text-base text-ink/75">{w.email}, code {w.code}</span></span>
+                      <span className="min-w-0 break-words"><strong>{w.name}</strong>, {w.weeks}<span className="block text-base text-ink/75">{w.email}, note {w.code}</span></span>
                       <span className="sm:text-right"><strong>{dollars(w.cents)}</strong><span className="block text-base text-ink/75">since {when(w.at)}</span></span>
                     </li>
                   ))}
