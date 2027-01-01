@@ -93,7 +93,7 @@ export function Navigation({ cartCount = 0 }: NavigationProps) {
 
           <div className="flex items-center gap-4 xl:gap-6">
             {account && (
-              <Link href={account.href} className="group hidden items-center gap-2 lg:flex">
+              <Link href={account.href} className="group -mx-2 hidden items-center gap-2 rounded-lg px-2 lg:flex">
                 <UserRound size={20} aria-hidden />
                 <span className={barLink}>{account.label}</span>
               </Link>

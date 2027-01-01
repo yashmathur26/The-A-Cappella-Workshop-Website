@@ -30,6 +30,14 @@ function summary(c: DashboardCamper, names: FormName[]) {
   return currentWeeks(c).length ? "All set for camp" : WEEKS_ANNOUNCED ? "No upcoming weeks" : WEEKS_COMING_SOON;
 }
 
+function Tick({ done }: { done: boolean }) {
+  return (
+    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${done ? "border-brand-third bg-brand-third text-white" : "border-ink/40 group-hover:border-brand"}`} aria-hidden>
+      {done && <Check size={18} strokeWidth={3.5} />}
+    </span>
+  );
+}
+
 function Week({ week }: { week: DashboardEnrollment }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,25 +56,29 @@ function Week({ week }: { week: DashboardEnrollment }) {
   };
 
   return (
-    <li className="border-t border-white/25 p-5 first:border-t-0">
-      <h3 className="text-xl font-black">{week.weekLabel}</h3>
-      <p>{week.locationName}</p>
-      {paid ? (
-        <p className="mt-3 flex items-center gap-2 text-lg font-bold"><Check size={22} strokeWidth={3} aria-hidden /> Paid in full</p>
-      ) : (
-        <>
-          <p className="mt-3 flex items-baseline gap-2">
-            <span className="text-4xl font-black tabular-nums tracking-tight">{dollars(week.balanceDueCents)}</span>
-            <span className="text-lg font-bold">due</span>
-          </p>
-          <p className="mt-1">{dollars(week.paidCents)} deposit paid</p>
-          <button type="button" onClick={pay} disabled={busy} className="btn btn-white mt-4 w-full">
-            {busy ? "Opening checkout…" : isFreeWeek(week.weekId) ? "Pay final balance: $0 test" : "Pay final balance"}
-          </button>
-          <p className="mt-2 text-base">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>
-          {error && <p role="alert" className="mt-4 rounded-lg bg-white px-4 py-3 font-bold text-destructive">{error}</p>}
-        </>
-      )}
+    <li className="border-b border-line py-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+        <Tick done={paid} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-xl font-bold">{week.weekLabel}</h3>
+          <p className="text-ink/75">{week.locationName}</p>
+        </div>
+        {paid ? (
+          <p className="font-bold text-brand-third">Paid in full</p>
+        ) : (
+          <>
+            <p className="text-right">
+              <span className="block text-xl font-black tabular-nums text-brand">{dollars(week.balanceDueCents)} due</span>
+              <span className="block text-ink/75">{dollars(week.paidCents)} deposit paid</span>
+            </p>
+            <button type="button" onClick={pay} disabled={busy} className="btn w-full sm:w-auto">
+              {busy ? "Opening checkout…" : isFreeWeek(week.weekId) ? "Pay final balance: $0 test" : "Pay final balance"}
+            </button>
+          </>
+        )}
+      </div>
+      {!paid && <p className="mt-3 text-base text-ink/75 sm:pl-[3.25rem]">{isFreeWeek(week.weekId) ? FREE_CHECKOUT_NOTE : "A 3.6% card fee is added at checkout."}</p>}
+      {error && <div className="mt-4"><FormError>{error}</FormError></div>}
     </li>
   );
 }
@@ -149,10 +161,8 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
 
   return (
     <section ref={section} className="scroll-mt-28" aria-labelledby={`forms-${camper.id}`}>
-      <div className="flex items-baseline justify-between gap-6 border-b border-line pb-2.5">
-        <h2 id={`forms-${camper.id}`} className="text-2xl font-black text-brand">Camp forms</h2>
-        <p aria-live="polite" className="font-bold tabular-nums">{done} of {names.length} completed</p>
-      </div>
+      <h2 id={`forms-${camper.id}`} className="sr-only">Camp forms</h2>
+      <p aria-live="polite" className="sr-only">{done} of {names.length} completed</p>
       <ul>
         {names.map((form) => {
           const complete = !left.includes(form);
@@ -164,22 +174,20 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
                 ref={(el) => { rows.current[form] = el; }}
                 type="button" aria-expanded={isOpen} aria-controls={panel}
                 onClick={() => setOpen(isOpen ? null : form)}
-                className="group flex min-h-[4.75rem] w-full items-center gap-4 py-2.5 text-left"
+                className="group flex w-full items-center gap-5 py-5 text-left"
               >
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${complete ? "border-brand-third bg-brand-third text-white" : "border-ink/40 group-hover:border-brand"}`} aria-hidden>
-                  {complete && <Check size={18} strokeWidth={3.5} />}
-                </span>
+                <Tick done={complete} />
                 <span className="flex-1 sm:flex sm:items-center sm:justify-between sm:gap-6">
                   <span className="block">
                     <span className="block text-xl font-bold transition-colors group-hover:text-brand">{FORM_TITLES[form]}</span>
                     <span className="block text-base text-ink/75">{form === "health" ? "For a parent or guardian" : `For ${camper.name.split(" ")[0]} to fill out`}</span>
                   </span>
-                  <span className={`block text-base ${complete ? "font-bold text-brand-third" : "text-ink/75"}`}>{complete ? "Completed" : "Incomplete"}</span>
+                  <span className={`block font-bold ${complete ? "text-brand-third" : "text-brand"}`}>{complete ? "Completed" : "Fill out"}</span>
                 </span>
                 <ChevronDown size={24} aria-hidden className={`shrink-0 text-brand transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} />
               </button>
               <div id={panel} className="fold" data-open={isOpen}>
-                <div className="px-1 sm:pl-12">
+                <div className="px-1 sm:pl-[3.25rem]">
                   <CampForm form={form} open={isOpen} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
                 </div>
               </div>
@@ -191,8 +199,6 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
   );
 }
 
-const weekNames = (c: DashboardCamper) => currentWeeks(c).map((w) => w.weekLabel.replace(/, \d{4}$/, "")).join(", ");
-
 function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; names: FormName[]; goToForms: boolean }) {
   const weeks = currentWeeks(camper);
   const past = camper.enrollments.filter((e) => e.isPast && e.balanceDueCents === 0);
@@ -201,17 +207,13 @@ function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; nam
   return (
     <>
       {weeks.length > 0 && (
-        <div className={hasForms ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12" : "max-w-xl"}>
-          <section aria-label="Weeks and payments" className={!hasForms ? "" : amountDue(camper) > 0 ? "lg:order-2" : "order-2"}>
-            <div className="lg:sticky lg:top-28">
-            <ul className="overflow-hidden rounded-xl bg-brand text-white">
-              {weeks.map((w) => <Week key={w.id} week={w} />)}
-            </ul>
-            {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-1 inline-block py-2 font-bold text-brand underline">Add a week for {camper.name.split(" ")[0]}</Link>}
-            </div>
+        <>
+          <section aria-label="Weeks and payments" className="pt-2">
+            <ul>{weeks.map((w) => <Week key={w.id} week={w} />)}</ul>
           </section>
           {hasForms && <Forms camper={camper} names={names} goToForms={goToForms} />}
-        </div>
+          {WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="mt-3 inline-block py-2 font-bold text-brand hover:underline">Add a week for {camper.name.split(" ")[0]}</Link>}
+        </>
       )}
       {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="btn">Register {camper.name.split(" ")[0]} for camp</Link>}
       {past.length > 0 && (
@@ -377,9 +379,10 @@ export default function Dashboard() {
   const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, names).length) : undefined) ?? campers[0];
 
   return (
-    <div className="wrap min-h-[70vh] pb-10 pt-3 lg:pt-4">
+    <div className="wrap min-h-[70vh] pb-16 pt-6 lg:pt-8">
+      <div className="mx-auto max-w-4xl">
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-1">
-        <p className="min-w-0 break-words">{data?.parent.email}</p>
+        <h1 className="display text-3xl text-brand sm:text-4xl">My account</h1>
         <div className="flex flex-wrap gap-x-6 font-bold text-brand">
           {camper && WEEKS_ANNOUNCED && <Link href="/camp-registration?child=new" className="py-2">Register another child</Link>}
           {session?.user?.isAdmin && <Link href="/admin" className="py-2">Admin</Link>}
@@ -410,7 +413,7 @@ export default function Dashboard() {
 
       {data && !camper && (
         <div className="max-w-2xl py-12 lg:py-16">
-          <h1 className="display text-4xl text-brand sm:text-5xl">No campers yet</h1>
+          <h2 className="text-2xl font-black text-brand">No campers yet</h2>
           <p className="mt-5 text-lg">
             {WEEKS_ANNOUNCED ? "Once you've paid a deposit, your camper will appear here." : `${WEEKS_COMING_SOON}. Once you've registered, your camper will appear here.`}
           </p>
@@ -420,39 +423,33 @@ export default function Dashboard() {
 
       {camper && (
         <>
-          <header className="pb-7 pt-3 lg:pb-8">
-            {campers.length === 1 ? (
-              <>
-                <h1 className="display break-words text-3xl text-brand sm:text-4xl">{camper.name}</h1>
-                <p className="mt-1 text-lg">{summary(camper, names)}</p>
-              </>
-            ) : (
-              <>
-                <h1 className="sr-only">Your campers</h1>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {campers.map((c) => {
-                    const on = c.id === camper.id;
-                    return (
-                      <button
-                        key={c.id} type="button" aria-pressed={on} onClick={() => setPicked(c.id)}
-                        className={`flex min-w-0 flex-col rounded-lg border-2 px-3 py-2.5 text-left transition-colors sm:px-4 ${on ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}
-                      >
-                        <span className={`block break-words text-lg font-black leading-tight sm:text-xl ${on ? "" : "text-brand"}`}>{c.name}</span>
-                        {weekNames(c) && <span className="mt-0.5 block text-base leading-snug">{weekNames(c)}</span>}
-                        <span className="block text-base leading-snug">{summary(c, names)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </header>
+          {campers.length === 1 ? (
+            <div className="border-b border-line pb-4 pt-6">
+              <h2 className="break-words text-2xl font-black text-brand">{camper.name}</h2>
+              <p>{summary(camper, names)}</p>
+            </div>
+          ) : (
+            <div role="group" aria-label="Your campers" className="grid grid-cols-2 pt-5 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+              {campers.map((c) => {
+                const on = c.id === camper.id;
+                return (
+                  <button
+                    key={c.id} type="button" aria-pressed={on} onClick={() => setPicked(c.id)}
+                    className={`group min-w-0 border-b-4 py-3 pr-4 text-left transition-colors ${on ? "border-brand" : "border-line hover:border-brand/40"}`}
+                  >
+                    <span className={`block break-words text-xl leading-tight transition-colors ${on ? "font-black text-brand" : "font-bold text-ink/75 group-hover:text-brand"}`}>{c.name}</span>
+                    <span className="mt-1 block text-base leading-snug text-ink/75">{summary(c, names)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <CamperView key={camper.id} camper={camper} names={names} goToForms={wantsForms && !picked} />
         </>
       )}
 
       {data && (
-        <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-7"}>
+        <div className={camper && camper.enrollments.some((e) => e.isPast && e.balanceDueCents === 0) ? "" : "mt-8"}>
           <AccountSection parent={data.parent} google={Boolean(session?.google)} />
           <p className="border-t border-line pt-4">
             Missing something? You may have paid with a different email. <Link href="/find-signup" className="link-drawn font-bold text-brand">Find my sign-up</Link>, or write to{" "}
@@ -460,6 +457,7 @@ export default function Dashboard() {
           </p>
         </div>
       )}
+      </div>
     </div>
   );
 }
