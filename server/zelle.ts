@@ -193,8 +193,17 @@ export async function zelleOrders(email: string, id?: string): Promise<ZelleOrde
   if (id && found[0] && !found[0].paid) {
     found[0].arrived = await hasArrived(id);
     watch(id, found[0].arrived);
+    if (!found[0].arrived) found[0].nextCheckMs = nextCheckMs();
   }
   return found;
+}
+
+/** When the script in Gmail last started. It does that every minute, and looks more often in between while a parent is paying. */
+let scriptRanAt = 0;
+/** Nothing when the script is late, so the page doesn't promise a check that isn't coming. */
+function nextCheckMs(): number | undefined {
+  const left = scriptRanAt + 60_000 - Date.now();
+  return left > -30_000 ? Math.max(0, left) : undefined;
 }
 
 /** The bank's email is here. Writing it on the sheet takes a little longer, and the parent needn't wait for that. */
@@ -665,6 +674,7 @@ export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: 
       const read = emails.data.map(readBankEmail);
       await addRows("zelle", read.flatMap((p) => (p ? [{ id: idOf(p.emailId), detail: p }] : [])));
       heardAt = new Date().toISOString();
+      if (!emails.data.length) scriptRanAt = Date.now(); // each run starts by asking, with no emails
       if (read.some((p) => !p)) void recordProblem({ kind: "server", message: "A Zelle email from the bank couldn't be read. Check the workshop's inbox for a payment that isn't on the admin page.", page: "Zelle payments" });
       // Found theirs, so the script can rest.
       if (read.length) for (const id of Array.from(watching.keys())) if (await hasArrived(id)) watching.delete(id);
