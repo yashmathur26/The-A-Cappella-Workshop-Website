@@ -127,9 +127,9 @@ type Order = {
   childName: string; weeks: { weekId: string; label: string; childName: string; cents: number; full: boolean }[];
   cents: number; promo: string; balance: boolean; practice: boolean; at: string;
 };
-const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // none that look alike
-/** One word with no punctuation: some banks don't allow any in the note. */
-const newCode = () => "CAMP" + Array.from({ length: 5 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
+const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ", DIGITS = "23456789"; // none that look alike
+/** Short, like "K7M4": the child's name goes after it. Letter, digit, letter, digit is never a word, a date or a price. */
+const newCode = () => [LETTERS, DIGITS, LETTERS, DIGITS].map((from) => from[randomInt(from.length)]).join("");
 const ordersNow = async () => (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid" }));
 
 /** Practice weeks are free, so trying this out asks for $1 in all. */
@@ -157,10 +157,10 @@ export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents
   return id;
 }
 
-/** First names for the note, plain enough for any bank. */
-const noteNamesOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.trim().split(/\s+/)[0].replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" ");
+/** Who it's for, in capitals like the code, and only letters any bank allows in a note. */
+const noteNameOf = (o: Order) => Array.from(new Set(o.weeks.map((w) => w.childName.replace(/['’`.]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z]+/g, " ").trim()).filter(Boolean))).join(" and ").toUpperCase();
 const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
-  id: order.id, code: order.code, noteName: noteNamesOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
+  id: order.id, code: order.code, noteName: noteNameOf(order), to, cents: order.cents, childName: order.childName, promo: order.promo, paid, practice: order.practice,
   weeks: order.weeks.map(({ label, cents, full }) => ({ label, cents, full })),
 });
 /** Only the family it belongs to can open it. */
@@ -187,8 +187,8 @@ export async function zelleCodeUses(): Promise<{ code: string; at: number; weekI
 // --- Whose is it? ----------------------------------------------------------
 
 type Student = Pick<AdminStudent, "id" | "name" | "emails" | "weeks">;
-const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-const hasCode = (p: Pick<Stored, "note">, o: Order) => plain(p.note).includes(o.code);
+/** On its own in the note, though the name may be stuck to the end of it. */
+const hasCode = (p: Pick<Stored, "note">, o: Order) => new RegExp(`(^|[^A-Z0-9])${o.code.split("").join("[ -]?")}(?![0-9])`, "i").test(p.note);
 const lastOf = (words: string[]) => (words.length > 1 ? words[words.length - 1] : "");
 
 /** How well the sender's name and note fit a family. 50 or more needs a full name. */

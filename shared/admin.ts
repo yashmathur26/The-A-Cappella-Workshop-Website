@@ -68,7 +68,7 @@ export type ZelleWaiting = { id: string; code: string; name: string; email: stri
 /** `heardAt`: when the script in Gmail last checked in. `script` is null away from the live site. */
 export type AdminZelle = { payments: ZellePayment[]; waiting: ZelleWaiting[]; to: ZelleTo | null; prices: Record<string, number>; heardAt: string | null; script: string | null };
 /** What the parent's "Pay with Zelle" page shows. */
-export type ZelleOrder = { id: string; /** Always the same for one account. */ code: string; /** The child's first name, which goes after the code. */ noteName: string; to: ZelleTo; cents: number; childName: string; weeks: { label: string; cents: number; full: boolean }[]; promo: string; paid: boolean; /** Camp is in practice mode, so this asks for $1. */ practice: boolean };
+export type ZelleOrder = { id: string; /** Always the same for one account. */ code: string; /** The child's name, which goes after the code. */ noteName: string; to: ZelleTo; cents: number; childName: string; weeks: { label: string; cents: number; full: boolean }[]; promo: string; paid: boolean; /** Camp is in practice mode, so this asks for $1. */ practice: boolean };
 
 
 export type AdminLink = { title: string; note: string; url: string };
