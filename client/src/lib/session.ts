@@ -13,11 +13,12 @@ export class ApiError extends Error {
 }
 
 /** JSON request that throws an ApiError carrying the server's own message. */
-export async function api<T = any>(method: "GET" | "POST" | "PUT", url: string, body?: unknown): Promise<T> {
+export async function api<T = any>(method: "GET" | "POST" | "PUT", url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
+      signal,
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

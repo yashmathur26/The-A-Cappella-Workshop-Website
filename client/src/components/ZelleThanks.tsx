@@ -25,6 +25,14 @@ export function ZelleThanks({ id }: { id: string }) {
     if (signedOut) window.location.replace(`/login?next=${encodeURIComponent(`/success?zelle=${id}`)}`);
   }, [signedOut, id]);
   const [count] = useState(readChildCount);
+  const adding = Boolean(order?.arrived && !order.paid);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!adding) return;
+    const timer = setTimeout(() => setSlow(true), 90_000);
+    return () => clearTimeout(timer);
+  }, [adding]);
 
   if (isLoading || signedOut) return <p role="status" className="wrap min-h-[70vh] py-16 text-lg">Loading…</p>;
   if (!order) {
@@ -38,8 +46,9 @@ export function ZelleThanks({ id }: { id: string }) {
 
   const another = WEEKS_ANNOUNCED && !order.balance && count.done > 0 && count.done < count.total;
   const weeks = order.weeks.map((w) => `${w.label}${w.full ? "" : " (deposit)"}`).join(" and ");
-  // The forms open once the payment is recorded, a few seconds after it arrives.
+  // The forms open once the payment is recorded, up to half a minute after it arrives.
   const forms = order.paid && Boolean(session?.user);
+  const formsSoon = adding && !slow && Boolean(session?.user);
   return (
     <div className="wrap min-h-[70vh] pb-10 pt-5 text-center lg:pt-7">
       <div className="mx-auto max-w-3xl">
@@ -51,7 +60,7 @@ export function ZelleThanks({ id }: { id: string }) {
           {order.arrived ? (
             <>
               <p className="text-xl font-black text-brand">We got your {dollars(order.cents)} payment!</p>
-              <p className="mt-1">{order.paid ? "You're all set. We also sent you an email." : "We're adding it to your account now."}</p>
+              <p className="mt-1">{order.paid ? "You're all set. We also sent you an email." : slow ? "Adding it to your account is taking longer than usual. You don't have to wait here. We'll email you when it's done." : "We're adding it to your account now."}</p>
             </>
           ) : (
             <>
@@ -61,12 +70,13 @@ export function ZelleThanks({ id }: { id: string }) {
           )}
         </div>
 
-        {(another || forms) && (
+        {(another || forms || formsSoon) && (
           <section aria-labelledby="next-step" className="mt-6 rounded-xl bg-brand p-5 text-white sm:p-8">
             <h2 id="next-step" className="text-2xl font-black">{another ? `Next: sign up student ${count.done + 1} of ${count.total}` : "Next: fill out the camp forms"}</h2>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
               {another && <Link href={NEXT_STUDENT} className={nextButton}>Sign up student {count.done + 1} <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden /></Link>}
               {forms && <Link href={`${ACCOUNT}&forms=1`} className={another ? "btn btn-line-white min-h-14 flex-1 !px-4 !py-3 !text-lg" : `${nextButton} sm:max-w-md`}>Fill out forms {!another && <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden />}</Link>}
+              {formsSoon && <p role="status" className="flex min-h-14 flex-1 items-center justify-center gap-2.5 text-lg font-bold"><Loader2 size={22} className="shrink-0 animate-spin motion-reduce:hidden" aria-hidden /> Getting your forms ready…</p>}
             </div>
           </section>
         )}

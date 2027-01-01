@@ -201,7 +201,8 @@ export async function zelleOrders(email: string, id?: string): Promise<ZelleOrde
 async function hasArrived(id: string): Promise<boolean> {
   const [rows, orders] = await Promise.all([allRows("zelle"), ordersNow()]);
   const all = orders.map((o) => o.order), waiting = orders.filter((o) => !o.paid).map((o) => o.order);
-  return rows.filter((r) => r.message === "new" || r.message === "saving").map((r) => JSON.parse(r.detail) as Stored)
+  // Just recorded counts too: the order is marked paid a moment after the payment is.
+  return rows.filter((r) => r.message === "new" || r.message === "saving" || (r.message === "confirmed" && Date.now() - Date.parse(r.last_seen) < 60_000)).map((r) => JSON.parse(r.detail) as Stored)
     .some((p) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS && ordersFor(p, all, waiting)[0]?.id === id);
 }
 
