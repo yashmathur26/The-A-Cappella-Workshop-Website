@@ -8,7 +8,7 @@ import { computeEveryone, getWeekFullPriceCents, normalizeChildName, parseTracke
 import { groupFamilies } from "./families";
 import {
   addPaymentColumn, addRevenueLine, dateTab, dueDate, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
-  type Card, type Hold, type Level, type PlannedWeek, type Signup,
+  type Card, type Hold, type Level, type PlannedWeek, type Signup, type ZelleIn,
 } from "./expenses-plan";
 import { formNames } from "./google-forms";
 import { changeSheet, listTabs, readTabs, SheetAccessError, sheetsAccount, spreadsheetId, type SheetRequest } from "./google-sheets";
@@ -48,6 +48,7 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
     const refunded = tuition > 0 && back >= tuition;
     const net = free || !s.amount_total ? 0 : fee ? fee.net - back : null;
     const shares = net === null ? null : splitCents(net, tuition ? amounts : items.map(() => 1));
+    const given = splitCents(back, tuition ? amounts : items.map(() => 1));
     // Practice weeks charge nothing, so they show what would have come in.
     const practice = items.map((_, n) => practiceAmounts(md)[n] ?? 0);
     const wouldBe = splitCents(afterCardFees(practice.reduce((a, b) => a + b, 0)), practice);
@@ -56,7 +57,7 @@ export async function loadCards(stripe: Stripe): Promise<Map<string, Card>> {
       const level: Level = refunded ? "none" : !isBalance && item.payment_type === "deposit" ? "deposit" : "full";
       const mine = shares && (shares[n] + wouldBe[n]) / 100;
       const code = String(md.appliedCode || md.promoCode || md.referralName || "").trim();
-      cards.set(key, addCards(cards.get(key), { level, net: mine, refunded, codes: code ? [code] : [] }));
+      cards.set(key, addCards(cards.get(key), { level, net: mine, refunded, codes: code ? [code] : [], back: given[n] / 100 }));
     });
   }
   return cards;
@@ -85,7 +86,7 @@ export function splitCents(total: number, weights: number[]): number[] {
 function addCards(a: Card | undefined, b: Card): Card {
   if (!a) return b;
   const order: Level[] = ["none", "deposit", "full"];
-  return { level: order[Math.max(order.indexOf(a.level), order.indexOf(b.level))], net: a.net === null || b.net === null ? null : a.net + b.net, refunded: a.refunded && b.refunded, codes: Array.from(new Set([...a.codes, ...b.codes])) };
+  return { level: order[Math.max(order.indexOf(a.level), order.indexOf(b.level))], net: a.net === null || b.net === null ? null : a.net + b.net, refunded: a.refunded && b.refunded, codes: Array.from(new Set([...a.codes, ...b.codes])), back: a.back + b.back };
 }
 
 /** One entry per student for one summer, from Stripe, the sign-up tab and the forms saved here. */
@@ -165,7 +166,7 @@ async function preparePayments(year: number) {
   await sheetsApi.changeSheet(id, addPaymentColumn(tab));
 }
 
-export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false, hold?: Hold) {
+export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false, hold?: Hold, zelle?: ZelleIn[]) {
   const id = spreadsheetId(link(year))!;
   const ours = year >= FIRST_AUTOMATIC_YEAR;
   const weeks = settings.camps.weeks.filter((w) => isOnSheet(w) && Number(w.start.slice(0, 4)) === year).sort((a, b) => a.start.localeCompare(b.start));
@@ -213,7 +214,7 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
   }
 
   const signups = buildSignups(everyone, cards, answers, year, new Set(weeks.map((w) => w.id)));
-  const plan = planChanges(signups, planned, tracker, ours, hold);
+  const plan = planChanges(signups, planned, tracker, ours, hold, zelle);
   requests.push(...plan.requests);
   const lost = ours && weeks.length ? (parseTracker(tracker.rows, [year]) ?? []).filter((r) => !r.weekIds.length && !r.payment.includes("CANCEL") && r.studentName) : [];
   const notes = [...plan.notes, ...lost.map((r) => `${r.studentName} is on the sign-up tab, but their dates don't match any week on the website. Check that the form's dates and the website's weeks are the same.`), ...unreadable.map((t) => `The "${t}" tab needs its row of headings, with "Student Name" and "Payment Status".`)];
@@ -274,12 +275,13 @@ async function run(arrived: StudentWeek[]) {
   if (!ready.length) return;
   try {
     // Without what's typed on the week tabs: planChanges reads those itself.
-    const [data, cards, answers] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer())]);
+    const { zelleIn } = await import("./zelle"); // here, because that file uses this one
+    const [data, cards, answers, zelle] = await Promise.all([computeEveryone(stripe, false), loadCards(stripe), loadFormAnswers(dbAsServer()), zelleIn()]);
     // Without every sign-up, someone could look unpaid or missing.
     if (!data.sheet.loaded) throw new Error("a tracker sheet couldn't be read");
     for (const year of ready) {
       try {
-        const { changes, notes } = await syncYear(year, data, cards, answers, false, onlyPaid(arrived));
+        const { changes, notes } = await syncYear(year, data, cards, answers, false, onlyPaid(arrived), zelle);
         status.set(year, { at: new Date().toISOString(), problem: null, notes });
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }

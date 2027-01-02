@@ -11,7 +11,7 @@ import { getWeekFullPriceCents, normalizeChildName } from "./balance";
 import { sendRawEmail } from "./brevo";
 import { CAMP_EMAIL, escapeHtml, letterPage, link, SITE, text } from "./email-layout";
 import { expensesSoon, sheetsApi, updateExpenses, withSheets, type StudentWeek } from "./expenses";
-import { addZelle, cardNotIn, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
+import { addZelle, cardNotIn, findWeekTab, levelOf, readWeekTab, samePerson, type ZelleIn } from "./expenses-plan";
 import { sameParent } from "./families";
 import { SheetAccessError, spreadsheetId, type SheetRequest } from "./google-sheets";
 import { limitPerVisitor } from "./rate-limit";
@@ -162,8 +162,9 @@ export async function ordersNow() {
 
 /** Practice weeks are free, so trying this out asks for $1 in all. The sheet still gets the real price. */
 function practicePrices(weeks: Order["weeks"]): Order["weeks"] {
-  const each = Math.floor(100 / weeks.length);
-  return weeks.map((w, i) => ({ ...w, worth: w.cents, cents: i ? each : 100 - each * (weeks.length - 1) }));
+  // A week that a code made free stays free.
+  const paying = weeks.filter((w) => w.cents > 0), each = Math.floor(100 / paying.length);
+  return weeks.map((w) => ({ ...w, worth: w.cents, cents: !w.cents ? 0 : w === paying[0] ? 100 - each * (paying.length - 1) : each }));
 }
 
 /** Pressing the button again for the same thing opens the same page. Gives the page's id. */
@@ -271,6 +272,11 @@ const HOLD_MS = 3 * 24 * 60 * 60_000;
 export async function zelleHolds(): Promise<{ weekId: string; email: string; childName: string }[]> {
   return (await ordersNow()).filter((o) => !o.order.balance && !o.hidden && Date.now() - Date.parse(o.row.last_seen) < (o.paid ? 10 * 60_000 : HOLD_MS))
     .flatMap((o) => o.order.weeks.map((w) => ({ weekId: w.weekId, email: o.order.emails[0], childName: o.order.childName })));
+}
+/** Zelle payments that are on the sheet. A student's id is "<year>|<email>|<name>". */
+export async function zelleIn(): Promise<ZelleIn[]> {
+  return (await allRows("zelle")).filter((r) => r.message === "confirmed").flatMap((r) => (JSON.parse(r.detail) as Stored).parts)
+    .map((p) => ({ weekId: p.weekId, name: p.name, email: p.student.split("|")[1] ?? "", cents: p.cents }));
 }
 /** Promo codes used on paid Zelle sign-ups, for codes with a limit. */
 export async function zelleCodeUses(): Promise<{ code: string; at: number; weekIds: string[] }[]> {
@@ -458,7 +464,7 @@ class MaybeSaved extends CantSave {
 }
 const SAVING_MS = 3 * 60_000;
 
-export const partsSchema = z.array(z.object({ student: z.string().min(1).max(500), weekId: z.string().min(1).max(100), cents: z.number().int().positive(), full: z.boolean() })).min(1).max(8);
+export const partsSchema = z.array(z.object({ student: z.string().min(1).max(500), weekId: z.string().min(1).max(100), cents: z.number().int().nonnegative(), full: z.boolean() })).min(1).max(8);
 export type WantedPart = z.infer<typeof partsSchema>[number];
 type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; /** What goes on the sheet, when practicing. */ worth?: number; full: boolean; code?: string; email?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
 

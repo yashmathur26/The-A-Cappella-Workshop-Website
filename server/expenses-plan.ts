@@ -17,7 +17,7 @@ const RANK: Record<Level, number> = { none: 0, deposit: 1, full: 2 };
 const higher = (a: Level, b: Level) => (RANK[a] >= RANK[b] ? a : b);
 
 /** What Stripe has for one student's week. `net` is dollars after Stripe's fee, or null until Stripe has worked it out. */
-export type Card = { level: Level; net: number | null; refunded: boolean; /** Promo codes used at checkout. */ codes: string[] };
+export type Card = { level: Level; net: number | null; refunded: boolean; /** Promo codes used at checkout. */ codes: string[]; /** Dollars given back. */ back: number };
 export type SignupWeek = { weekId: string; paid: Level; card: Card | null; cancelled: boolean; dueCents: number; priceCents: number };
 export type Signup = {
   name: string; emails: string[]; parentName: string; parentEmail: string; studentEmail: string; code: string; notes: string;
@@ -353,8 +353,10 @@ export type Plan = { requests: SheetRequest[]; /** In plain words, for the log a
 
 /** Whether a student who hasn't paid should stay off a week's tab for now. */
 export type Hold = (s: Person, weekId: string) => boolean;
+/** A Zelle payment the website put on a week's tab. */
+export type ZelleIn = { weekId: string; name: string; email: string; cents: number };
 /** `ours`: 2027 on, where the website keeps the week tabs. In 2026 people did, so it only fills gaps. */
-export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Tab, ours: boolean, hold: Hold = () => false): Plan {
+export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Tab, ours: boolean, hold: Hold = () => false, zelle: ZelleIn[] = []): Plan {
   const requests: SheetRequest[] = [];
   const changes: string[] = [];
   const notes: string[] = [];
@@ -429,7 +431,12 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
 
       if (ours && cancelled && row.status !== "CANCELLED") set(row, col.status, "CANCELLED", "status");
       const canRaise = level === "full" ? ["", "NOT PAID", "DEPOSIT PAID", "INVOICE SENT", "OVERDUE"] : ["", "NOT PAID"];
-      const waiting = w.card !== null && w.card.net === null; // Stripe hasn't worked out its fee yet; next time
+      // Zelle or a check first, then a card: the two are added together, so the first amount has to be there.
+      const firstNet = row.net === "" ? NaN : Number(row.net.replace(/[$,\s]/g, ""));
+      const mixing = w.card !== null && row.method !== "" && !/stripe/i.test(row.method);
+      const noFirst = ours && mixing && level === "full" && rowSays(row) === "deposit" && !Number.isFinite(firstNet);
+      if (noFirst) notes.push(`${s.name} paid the rest for ${tab.title} by card, but Net doesn't say how much their ${row.method} deposit was. Type it in, and the website will add the card payment.`);
+      const waiting = (w.card !== null && w.card.net === null) || noFirst; // Stripe hasn't worked out its fee yet; next time
       const raise = !cancelled && !waiting && RANK[level] > RANK[rowSays(row)] && canRaise.includes(row.status);
       let status = row.status;
       if (raise) status = level === "full" ? "FULL PAID" : "DEPOSIT PAID";
@@ -444,7 +451,7 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
 
       const card = w.card;
       if (card && card.net !== null) {
-        const net = Number(row.net);
+        const net = Number(row.net.replace(/[$,\s]/g, ""));
         const same = row.net !== "" && Math.abs(net - card.net) < 0.005;
         if (!row.method && (raise || ours)) {
           set(row, col.method, "Stripe", "method");
@@ -459,6 +466,12 @@ export function planChanges(signups: Signup[], weeks: PlannedWeek[], tracker: Ta
           // A Zelle or check deposit, then the rest by card.
           set(row, col.method, `${row.method}, Stripe`, "method");
           set(row, col.net, Math.round((net + card.net) * 100) / 100, "net");
+        } else if (ours && card.back > 0 && /^(stripe, zelle|zelle, stripe)$/i.test(row.method)) {
+          // Some of the card payment was given back, maybe after the two were added together.
+          const byZelle = zelle.filter((z) => z.weekId === w.weekId && s.emails.includes(z.email) && normalizeChildName(z.name) === normalizeChildName(s.name)).reduce((t, z) => t + z.cents, 0) / 100;
+          const both = Math.round((byZelle + card.net) * 100) / 100, extra = net - both;
+          if (byZelle && extra >= 0.005 && extra < card.back + 0.005) set(row, col.net, both, "net");
+          else if (!byZelle || Math.abs(extra) >= 0.005) notes.push(`${s.name} got $${card.back.toFixed(2)} back on their card. Check that Net on the ${tab.title} tab has that taken off.`);
         }
       }
       // Paid before their form arrived, or added by hand: fill in what's still blank.

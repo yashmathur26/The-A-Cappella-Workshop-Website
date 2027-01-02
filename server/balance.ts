@@ -226,17 +226,13 @@ async function getAllPaidSessions(stripe: Stripe): Promise<Stripe.Checkout.Sessi
 // The actual cents charged for each non-fee line item, in the same order as the
 // session's items_json / balance_items_json — so amounts reflect any discount
 // (e.g. a $1 "DOLLAR" code) rather than the sticker price. Excludes the
-// "Processing Fee" line. Returns [] if it can't be fetched (caller falls back).
+// "Processing Fee" line. Throws if Stripe can't be reached: a guess could ask a
+// family for the wrong amount, or put it on the expenses sheet.
 async function getNonFeeLineAmounts(stripe: Stripe, sessionId: string): Promise<number[]> {
-  try {
-    const li = await stripe.checkout.sessions.listLineItems(sessionId, { limit: 100 });
-    return li.data
-      .filter((l) => !/processing fee/i.test(l.description ?? ""))
-      .map((l) => l.amount_total ?? 0);
-  } catch (err) {
-    console.warn(`[balance] could not fetch line items for ${sessionId}:`, err);
-    return [];
-  }
+  const li = await stripe.checkout.sessions.listLineItems(sessionId, { limit: 100 });
+  return li.data
+    .filter((l) => !/processing fee/i.test(l.description ?? ""))
+    .map((l) => l.amount_total ?? 0);
 }
 
 // How many cents were refunded on a session's payment (0 if none). A Stripe
@@ -251,13 +247,8 @@ async function getSessionRefundedCents(
   const pi = session.payment_intent;
   const piId = typeof pi === "string" ? pi : pi?.id;
   if (!piId) return 0;
-  try {
-    const charges = await stripe.charges.list({ payment_intent: piId, limit: 10 });
-    return charges.data.reduce((sum, c) => sum + (c.amount_refunded ?? 0), 0);
-  } catch (err) {
-    console.warn(`[balance] could not fetch refunds for ${session.id}:`, err);
-    return 0;
-  }
+  const charges = await stripe.charges.list({ payment_intent: piId, limit: 10 });
+  return charges.data.reduce((sum, c) => sum + (c.amount_refunded ?? 0), 0);
 }
 
 // Non-fee (tuition) line amounts reduced by whatever was refunded. Refunds apply
@@ -504,6 +495,7 @@ export async function computeOutstandingForEmail(
   const nameByKey = new Map<string, string>(); // regKey → child display name
   const weekByKey = new Map<string, string>(); // regKey → weekId
   const priceByKey = new Map<string, number>(); // regKey → the week's price when they signed up
+  const restByKey = new Map<string, number>(); // regKey → what was left to pay when the rest was paid by card
   const stripeKeys = new Set<string>(); // regKeys backed by a real Stripe payment
   const practiceKeys = new Set<string>(); // regKeys signed up for free while practising
   const realKeys = new Set<string>(); // regKeys with any order that wasn't practice
@@ -570,6 +562,7 @@ export async function computeOutstandingForEmail(
         stripeKeys.add(key);
         settledKeys.add(key);
         addPaid(key, amounts[i] ?? (Number(b.balance_cents) || 0));
+        restByKey.set(key, Number(b.balance_cents) || 0);
       });
     } else {
       // Initial checkout (deposit and/or full).
@@ -646,6 +639,13 @@ export async function computeOutstandingForEmail(
     }
     return true;
   };
+  // A promo code can change a deposit, so go by the amount on the week's tab. In
+  // 2026 people typed those by hand, and every deposit was the same.
+  const depositOnTab = new Map<string, number>();
+  for (const { tab, ...row } of sheetRows) {
+    if (!tab?.netCents || (row.season ?? 0) < 2027 || /stripe/i.test(tab.method) || classifyPayment(row.payment) !== "deposit" || !row.emails.includes(email)) continue;
+    depositOnTab.set(resolveSheetKey(row.studentName, row.weekIds[0]), tab.netCents);
+  }
   for (const row of sheetRows) {
     if (!row.emails.includes(email)) continue;
     if (row.tab && !readTab(row, row.tab)) continue;
@@ -660,7 +660,8 @@ export async function computeOutstandingForEmail(
       for (const wk of row.weekIds) {
         const key = resolveSheetKey(row.studentName, wk);
         if (!stripeKeys.has(key) || signedUpByCard.has(key)) continue;
-        addPaid(key, DEPOSIT_CENTS);
+        const before = (priceByKey.get(key) ?? getWeekFullPriceCents(wk)) - (restByKey.get(key) ?? 0);
+        addPaid(key, restByKey.get(key) && before > 0 ? before : DEPOSIT_CENTS);
         signedUpByCard.add(key); // once, however many rows they have
       }
     }
@@ -673,12 +674,12 @@ export async function computeOutstandingForEmail(
       }
     } else if (status === "deposit") {
       // Only credit a sheet deposit when Stripe doesn't already record this
-      // registration (Zelle/check amount is unknown → assume the $150 deposit).
+      // registration (if the amount isn't on the week's tab → assume the $150 deposit).
       for (const wk of row.weekIds) {
         const key = resolveSheetKey(row.studentName, wk);
         if (!paidByKey.has(key) && !settledKeys.has(key)) {
           noteReg(key, row.studentName, wk, ts);
-          paidByKey.set(key, DEPOSIT_CENTS);
+          paidByKey.set(key, depositOnTab.get(key) ?? DEPOSIT_CENTS);
           depositKeys.add(key);
         }
       }
