@@ -11,7 +11,7 @@ import { getWeekFullPriceCents, normalizeChildName } from "./balance";
 import { sendRawEmail } from "./brevo";
 import { CAMP_EMAIL, escapeHtml, letterPage, link, SITE, text } from "./email-layout";
 import { expensesSoon, sheetsApi, updateExpenses, withSheets, type StudentWeek } from "./expenses";
-import { addZelle, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
+import { addZelle, cardNotIn, findWeekTab, levelOf, readWeekTab, samePerson } from "./expenses-plan";
 import { sameParent } from "./families";
 import { SheetAccessError, spreadsheetId, type SheetRequest } from "./google-sheets";
 import { limitPerVisitor } from "./rate-limit";
@@ -450,6 +450,8 @@ export async function listZelle(year: number, students: Student[], parentsOf: (s
 export class CantSave extends Error {}
 /** They have no row on that week's tab. */
 class NotOnTab extends CantSave {}
+/** Their card payment's amount isn't on the row yet. It will be soon, so it's tried again. */
+class CardNotIn extends CantSave {}
 /** Google was asked to change the sheet and didn't say whether it did. */
 class MaybeSaved extends CantSave {
   constructor() { super("Google didn't say whether that was saved. Look at the week's tab to see if the payment is there. If it isn't, try again in a few minutes."); }
@@ -480,7 +482,7 @@ export async function writeToSheet(parts: SheetPart[], year: number): Promise<vo
       // The row itself has the last word: what was loaded before can be out of date, and nothing may be counted twice.
       if (expect && levelOf(rows[0]) !== expect) throw new CantSave(`${student.name} is marked as paid on the ${view.tab.title} tab already, so this may be a second payment.`);
       const change = addZelle(view, rows[0], { ...payment, cents: worth ?? payment.cents });
-      if (typeof change === "string") throw new CantSave(change);
+      if (typeof change === "string") throw change === cardNotIn(rows[0].name, view.tab.title) ? new CardNotIn(change) : new CantSave(change);
       requests.push(...change);
     }
   } catch (err) {
@@ -643,6 +645,7 @@ async function settle(stripe: Stripe | null) {
       await record(row, parts.map((x) => ({ ...x, expect: x.week.status === "deposit" ? "deposit" : "none" })), BY_ITSELF);
       console.log("[zelle] a payment was recorded");
     } catch (err) {
+      if (err instanceof CardNotIn) triedAt.delete(tryKey(row));
       failed.set(row.fingerprint, err instanceof CantSave ? err.message : "The website couldn't add this one by itself.");
       console.error("[zelle] left for an admin:", err instanceof CantSave ? err.message.replace(/^.* (is on|isn't on|is marked)/, "A student $1").replace(/^Net for .* on the/, "Net on the") : err);
     }

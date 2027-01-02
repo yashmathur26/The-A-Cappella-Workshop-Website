@@ -97,6 +97,9 @@ export function readWeekTab(tab: Tab): WeekTab | null {
   return { tab, col, head, total, people };
 }
 
+/** Stripe takes a moment to work out its fee, and Net stays blank until then. */
+export const cardNotIn = (name: string, title: string) => `Net for ${name} on the ${title} tab is still blank for their card payment. The website fills that in first, then adds this. Or type the card amount in yourself.`;
+
 /**
  * A Zelle payment for one row: added to what's there, like a person would type it.
  * Returns why not, in plain words, when the row can't take it. `code` is the promo
@@ -107,6 +110,8 @@ export function addZelle({ tab, col }: WeekTab, row: WeekRow, { cents, full, cod
   const before = Number(row.net.replace(/[$,\s]/g, "") || 0);
   if (!Number.isFinite(before)) return `Net for ${row.name} on the ${tab.title} tab isn't a number. Fix that first.`;
   if (col.method < 0 || col.net < 0) return `The ${tab.title} tab needs a "Payment Method" and a "Net" column.`;
+  // Adding to a blank would leave the card payment out of the total for good.
+  if (!row.net && /stripe/i.test(row.method)) return cardNotIn(row.name, tab.title);
   // OVERDUE and INVOICE SENT stay after a deposit: with a method filled in, they already mean "deposit paid".
   const status = full ? (row.status === "FINANCIAL AID" ? row.status : "FULL PAID") : ["", "NOT PAID"].includes(row.status) ? "DEPOSIT PAID" : row.status;
   const typedCode = col.code >= 0 ? text(tab.rows[row.at][col.code]) : "";
