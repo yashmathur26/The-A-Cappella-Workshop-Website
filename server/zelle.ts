@@ -3,6 +3,7 @@ import express, { type Express } from "express";
 import type Stripe from "stripe";
 import { z } from "zod";
 import type { AdminStudent, AdminWeek, AdminZelle, ZelleOrder, ZellePart, ZellePayment, ZelleTo } from "@shared/admin";
+import { properName } from "@shared/names";
 import { findWeek, settings } from "@shared/site-settings";
 import { forgetEveryone, groupStudents, loadEveryone } from "./admin-data";
 import { sameOrigin } from "./auth";
@@ -148,8 +149,13 @@ function codeFor(order: Order, all: Order[]): string {
   if (ours) return ours.code;
   for (let n = 1; ; n++) { const code = n === 1 ? name : `${n} ${name}`; if (!same.some((o) => o.code === code)) return code; }
 }
+/** Names in older ones may be as they were typed. */
+function readOrder(row: Row): Order {
+  const order = JSON.parse(row.detail) as Order;
+  return { ...order, childName: properName(order.childName), weeks: order.weeks.map((w) => ({ ...w, childName: properName(w.childName) })) };
+}
 export async function ordersNow() {
-  const all = (await allRows("zelle_order")).map((row) => ({ row, order: JSON.parse(row.detail) as Order, paid: row.message === "paid", /** Taken off their account page. If the money comes anyway, it still counts. */ hidden: row.message === "hidden" }));
+  const all = (await allRows("zelle_order")).map((row) => ({ row, order: readOrder(row), paid: row.message === "paid", /** Taken off their account page. If the money comes anyway, it still counts. */ hidden: row.message === "hidden" }));
   for (const { order } of all) if (isName(order.code)) order.shared = all.some((o) => isName(o.order.code) && nameIn(o.order.code) === nameIn(order.code) && !sameFamily(o.order, order));
   return all;
 }
@@ -162,6 +168,7 @@ function practicePrices(weeks: Order["weeks"]): Order["weeks"] {
 
 /** Pressing the button again for the same thing opens the same page. Gives the page's id. */
 export async function startZelleOrder(wanted: Omit<Order, "id" | "code" | "cents" | "at">): Promise<string> {
+  wanted = { ...wanted, childName: properName(wanted.childName), weeks: wanted.weeks.map((w) => ({ ...w, childName: properName(w.childName) })) };
   const weeks = wanted.practice ? practicePrices(wanted.weeks) : wanted.weeks;
   const order = { ...wanted, emails: Array.from(new Set(wanted.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))), weeks, cents: weeks.reduce((t, w) => t + w.cents, 0) };
   const same = (o: Order) => JSON.stringify([o.emails, o.childName, o.weeks, o.promo, o.balance]) === JSON.stringify([order.emails, order.childName, order.weeks, order.promo, order.balance]);

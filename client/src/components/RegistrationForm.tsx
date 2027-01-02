@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { GoogleFormFields } from "@/components/GoogleFormFields";
 import { api } from "@/lib/session";
 import type { CartItem } from "@/lib/cart";
+import { properName } from "@shared/names";
 import { findField, type FormAnswers, type FormLocation, type FormView } from "@shared/google-form";
 
 export type RegistrationContact = { parentEmail: string; childName: string; parentName: string };
@@ -56,7 +57,7 @@ export function RegistrationForm({ location, cart, parent, child, onDone, onUseG
       view={view} initial={initial} known={known} submitLabel="Submit form" busyLabel="Sending…" onBar={onBar}
       onSubmit={async (answers) => {
         await api("POST", `/api/forms/registration/${location}`, { answers });
-        onDone({ parentEmail: first(answers, email.id), childName: first(answers, student.id), parentName: first(answers, parentName?.id) });
+        onDone({ parentEmail: first(answers, email.id), childName: properName(first(answers, student.id)), parentName: first(answers, parentName?.id) });
       }}
       footer={(failed) => failed && (
         <p>

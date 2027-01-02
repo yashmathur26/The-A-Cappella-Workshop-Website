@@ -8,6 +8,7 @@ import { listTabs, readTabs, sheetsAccount, spreadsheetId } from "./google-sheet
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { practiceAmounts, testAmounts, testSessions } from "./test-checkout";
 import { tabSignups, type TabRow } from "./week-tabs";
+import { properName } from "@shared/names";
 import { getCampWeekLabel, getCampLocationName } from "@shared/camp-week-labels";
 
 // ---------------------------------------------------------------------------
@@ -376,7 +377,7 @@ export function parseTracker(rows: unknown[][], years: number[]): SheetRow[] | n
       emails: Array.from(new Set([cell(col.email), cell(col.parentEmail)].map((e) => e.toLowerCase()).filter(Boolean))),
       weekIds: Array.from(new Set(weekIds)),
       payment: cell(col.payment).toUpperCase(),
-      studentName: cell(col.student),
+      studentName: properName(cell(col.student)),
       parentName: cell(col.parentName),
       parentEmail: cell(col.parentEmail).toLowerCase(),
       studentEmail: cell(col.studentEmail),
@@ -697,7 +698,7 @@ export async function computeOutstandingForEmail(
     ...Array.from(depositKeys),
     ...Array.from(paidByKey.keys()),
   ]);
-  const nameOf = (key: string) => nameByKey.get(key) ?? studentName ?? "";
+  const nameOf = (key: string) => properName(nameByKey.get(key) ?? studentName ?? "");
   const weekOf = (key: string) => weekByKey.get(key) ?? key.split("::").pop() ?? "";
 
   const outstandingKeys = new Set<string>();
@@ -763,7 +764,7 @@ export async function computeOutstandingForEmail(
 
   return {
     parentEmail: email,
-    studentName,
+    studentName: properName(studentName),
     signedUpAt: signedUp !== null ? new Date(signedUp).toISOString() : null,
     source,
     items,

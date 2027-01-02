@@ -1,3 +1,4 @@
+import { properName } from "@shared/names";
 import { createHash } from "crypto";
 import { checkAnswers, findField, headings, REGISTRATION_FORMS, type FormAnswers, type FormField, type FormLocation, type FormView } from "@shared/google-form";
 import { isShown } from "@shared/site-settings";
@@ -141,7 +142,11 @@ export async function submitAnswers(url: string, answers: FormAnswers, emailFor:
   if (!view.supported) throw new Error("this form has question types we can't send");
   const wrong = checkAnswers(view, answers);
   if (wrong) throw new AnswerError(wrong.message, wrong.id);
-  await postForm(formId, answersToSubmission(view, answers, emailFor(view)));
+  // When signing up, so the sheet, the emails and the website all have it the same way.
+  const student = findField(view, "weeks") && findField(view, "studentName");
+  const typed = student && answers[student.id];
+  const tidy = typed ? { ...answers, [student.id]: { ...typed, values: typed.values.map(properName) } } : answers;
+  await postForm(formId, answersToSubmission(view, tidy, emailFor(view)));
 }
 
 // --- The health form: kept on the site as well, and parents can change it later ---

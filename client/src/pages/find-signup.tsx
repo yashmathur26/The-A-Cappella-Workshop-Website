@@ -1,3 +1,4 @@
+import { properName } from "@shared/names";
 import { useState } from "react";
 import { Link } from "wouter";
 import { BrandButton } from "@/components/ui/brand-button";
@@ -34,7 +35,7 @@ export default function FindSignup() {
         <h1 className="display text-4xl text-brand sm:text-5xl">Find my sign-up</h1>
         {sent ? (
           <div role="status" className="mt-6 space-y-4 text-lg">
-            <p>If we found a sign-up for <strong className="break-words">{childName}</strong>, we've emailed the address on it. The email has a link to your account.</p>
+            <p>If we found a sign-up for <strong className="break-words">{properName(childName)}</strong>, we've emailed the address on it. The email has a link to your account.</p>
             <p><strong>Check every inbox you use, and the spam folders.</strong> It's from The A Cappella Workshop.</p>
             <p>
               Nothing after 10 minutes, or can't open that inbox any more? Write to{" "}

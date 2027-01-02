@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getWeekStatus } from "@shared/camp-weeks";
+import { properName } from "@shared/names";
 import { healthOf, type DashboardCamper, type DashboardEnrollment } from "@shared/parent-forms";
 
 /** A parent's campers, weeks and forms. Pass dbAsParent() for anything a person asked for, so RLS applies. */
@@ -35,7 +36,7 @@ export async function loadCampers(db: SupabaseClient, parentId: string): Promise
       const row = (forms.data as any[]).find((f) => f.camper_id === c.id && f.season === formsSeason);
       return {
         id: c.id,
-        name: c.full_name,
+        name: properName(c.full_name),
         enrollments: mine,
         formsSeason,
         health: healthOf(row),

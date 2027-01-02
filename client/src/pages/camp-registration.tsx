@@ -1,3 +1,4 @@
+import { properName } from "@shared/names";
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Panel } from '@/components/ui/panel';
@@ -308,7 +309,7 @@ export default function Register() {
     setChildName('');
   };
 
-  const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: childName.trim() || pickedCamper?.name || '' };
+  const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: properName(childName) || pickedCamper?.name || '' };
 
   const addWeekToCart = (weekId: string, paymentType: 'full' | 'deposit') => {
     const week = WEEKS.find(w => w.id === weekId);
@@ -598,7 +599,7 @@ export default function Register() {
     }
 
     // Last step before Stripe: log in or create an account.
-    const contact = { parentEmail: parentEmail.trim(), childName: childName.trim(), parentName: parentName.trim() };
+    const contact = { parentEmail: parentEmail.trim(), childName: properName(childName), parentName: parentName.trim() };
     if (session?.configured && !session.user) {
       goToLoginBeforePaying(contact);
       return;
@@ -1102,7 +1103,7 @@ export default function Register() {
                       <>
                         <dl className="mt-6 border-t border-line">
                           {[
-                            ['Student', childName],
+                            ['Student', properName(childName)],
                             ['Email', session?.user?.email ?? parentEmail],
                             ...cartItems.map((item) => [item.label, `$${item.price} ${item.paymentType === 'deposit' ? 'deposit' : 'in full'}`]),
                             ...(cartItems.length > 1 || hasDiscount || freeTest ? [['Total', `$${cartTotal.toFixed(2)}`]] : []),
@@ -1380,7 +1381,7 @@ export default function Register() {
                 <div className="border-t border-line pt-4 space-y-4">
                   {!formSubmitted ? null : parentEmail.trim() && childName.trim() && !showManualEntry ? (
                     <div className="flex items-center gap-3">
-                      <p className="min-w-0 flex-1 break-words text-base"><strong>{childName}</strong><span className="block text-ink/75">{parentEmail}</span></p>
+                      <p className="min-w-0 flex-1 break-words text-base"><strong>{properName(childName)}</strong><span className="block text-ink/75">{parentEmail}</span></p>
                       <button type="button" onClick={() => setShowManualEntry(true)} className="px-2 py-2 font-bold text-brand">Edit</button>
                     </div>
                   ) : !showManualEntry ? (

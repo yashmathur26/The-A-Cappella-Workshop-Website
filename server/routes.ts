@@ -27,6 +27,7 @@ import { registerFormRoutes } from "./form-routes";
 import { startFormJobs } from "./form-jobs";
 import { registerFindSignup } from "./find-signup";
 import { limitEmailsPerVisitor, limitPerVisitor } from "./rate-limit";
+import { properName } from "@shared/names";
 import { registerParentRoutes } from "./parent-routes";
 import { liveAdmin, registerAdminRoutes, signedInEmail } from "./admin-routes";
 import { isAccountPreview, previewAdmin, previewEmail, registerPreviewAccounts } from "./preview-accounts";
@@ -297,7 +298,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "No parent email in latest response" });
       }
 
-      const childName = (childNameCol >= 0 ? dataRow[childNameCol] ?? "" : "").trim();
+      const childName = properName(childNameCol >= 0 ? dataRow[childNameCol] ?? "" : "");
       const parentName = (parentNameCol >= 0 ? dataRow[parentNameCol] ?? "" : "").trim();
 
       const data: FormSubmissionData = {
@@ -556,7 +557,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         submitted,
         timestamp: data?.timestamp ?? null,
         parentEmail: data?.parentEmail ?? null,
-        childName: data?.childName ?? null,
+        childName: data?.childName ? properName(data.childName) : null,
         parentName: data?.parentName ?? null,
       });
     } catch (error) {
@@ -599,7 +600,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { cartItems, parentEmail: formEmail } = req.body;
-      const childName = String(req.body.childName ?? "").trim().slice(0, 100);
+      const childName = properName(String(req.body.childName ?? "").slice(0, 100));
       const parentName = String(req.body.parentName ?? "").trim().slice(0, 100);
       
       if (!cartItems || !Array.isArray(cartItems) || cartItems.length === 0) {

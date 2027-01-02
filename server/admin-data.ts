@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import type { AdminLinks, AdminPerson, AdminStudent, AdminStudents, AdminWeek } from "@shared/admin";
+import { properName } from "@shared/names";
 import { formsLeft, healthOf, isOptional } from "@shared/parent-forms";
 import { isShown, LOCATIONS } from "@shared/site-settings";
 import { getCampLocationName, getCampWeekLabel } from "@shared/camp-week-labels";
@@ -102,7 +103,7 @@ function groupSummer({ results, sheet, people }: Everyone): Omit<AdminStudent, "
   const studentFor = (email: string, name: string) => {
     const id = idOf(email, name);
     let s = students.get(id);
-    if (!s) students.set(id, (s = { id, name: name || "Name not given", emails: [], signedUpAt: null, weeks: new Map() }));
+    if (!s) students.set(id, (s = { id, name: properName(name) || "Name not given", emails: [], signedUpAt: null, weeks: new Map() }));
     if (!s.emails.includes(email)) s.emails.push(email);
     return s;
   };
