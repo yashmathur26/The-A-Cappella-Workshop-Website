@@ -82,6 +82,10 @@ const drawerPanel: Variants = {
 
 const goTo = (id: string, wait = 0) => void window.setTimeout(() => glideTo(document.getElementById(id)), wait);
 
+/** Noted on this entry in the browser's history: whose payment they left for, if they come back to it. */
+const wentToPay = (): string => window.history.state?.wentToPay ?? '';
+const noteWentToPay = (child: string) => window.history.replaceState({ ...window.history.state, wentToPay: child }, '');
+
 /** apiRequest errors read `403: {"message":"..."}`; show only the message. */
 function serverMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : '';
@@ -127,12 +131,17 @@ export default function Register() {
   const [isResuming, setIsResuming] = useState(false);
   const { data: session } = useSession();
   const zelle = useZelleOn();
-  // Kept for this tab, so it's still chosen after signing in.
-  const [payWith, setPayWith] = useState<PayWith>(() => (sessionStorage.getItem('pay-with') === 'zelle' ? 'zelle' : 'card'));
-  const choosePayWith = (how: PayWith) => { sessionStorage.setItem('pay-with', how); setPayWith(how); };
+  // Nothing is chosen for them. Kept only while they sign in or look at the payment page, so it's still chosen when they're back.
+  const [payWith, setPayWith] = useState<PayWith | null>(() => {
+    const before = wentToPay() || new URLSearchParams(window.location.search).get('resume') === '1' ? sessionStorage.getItem('pay-with') : null;
+    return before === 'zelle' || before === 'card' ? before : null;
+  });
+  const [askPayWith, setAskPayWith] = useState(false);
+  const choosePayWith = (how: PayWith) => { sessionStorage.setItem('pay-with', how); setPayWith(how); setAskPayWith(false); };
   // Not when a code takes everything off: there's nothing to send.
   const somethingToPay = CartManager.getCartSubtotal() > 0 && (CartManager.isFreeTest() || CartManager.getCartTotal() > 0);
   const byZelle = payWith === 'zelle' && zelle !== false && somethingToPay;
+  const mustChoose = Boolean(zelle) && somethingToPay && !payWith;
   // Children this parent has signed up before. The page works the same without them.
   const { data: family, isLoading: familyLoading } = useQuery<DashboardData>({
     queryKey: ['/api/parent/dashboard'], queryFn: () => api('GET', '/api/parent/dashboard'), enabled: Boolean(session?.user) && WEEKS_ANNOUNCED, retry: false,
@@ -315,6 +324,8 @@ export default function Register() {
     setLastForm(null);
     // The form is filled in once for each child.
     setFormSubmitted(false);
+    setPayWith(null);
+    cameBackFor.current = '';
     setChildName('');
   };
 
@@ -349,6 +360,16 @@ export default function Register() {
     }
     goTo('registration-form', 150);
   };
+  // Back from the payment page: everything as they left it, when the browser didn't keep the page itself.
+  const cameBackFor = useRef(wentToPay());
+  const leftForm = cameBackFor.current ? readyForms.find((f) => sameName(f.contact.childName, cameBackFor.current)) : undefined;
+  useEffect(() => {
+    if (!leftForm) return;
+    cameBackFor.current = '';
+    carryOn(leftForm);
+    // Only once, when the form is first found.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftForm]);
   const lastForms = (className: string) => <LastForm forms={readyForms} onUse={carryOn} onRemove={(f) => { forgetForm(f); setSaved(savedForms()); }} className={className} />;
 
   const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: properName(childName) || pickedCamper?.name || '' };
@@ -629,6 +650,12 @@ export default function Register() {
       return;
     }
 
+    if (mustChoose) {
+      setAskPayWith(true);
+      window.setTimeout(() => glideTo(document.getElementById('pay-choice'), 'center'), 50);
+      return;
+    }
+
     const known = campers.find((c) => sameName(c.name, childName));
     const already = bookedWeeks(known).filter((w) => cart.some((item) => item.weekId === w.weekId));
     if (already.length) {
@@ -664,6 +691,7 @@ export default function Register() {
       
       const data = await response.json();
       
+      if (data.url) noteWentToPay(contact.childName);
       if (data.url && byZelle) {
         // The next page says what to send. The cart and form stay until the money comes in.
         noteFormPaying(currentLocation, contact.childName, account, { zelle: new URL(data.url).searchParams.get('id') ?? '' });
@@ -798,7 +826,8 @@ export default function Register() {
 
   // The phone's one button: the form, then contact details if they're missing, then payment.
   const haveContact = Boolean(parentEmail.trim() && childName.trim());
-  const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : byZelle ? 'Pay with Zelle' : 'Proceed to Checkout';
+  const payLabel = mustChoose ? 'Choose how to pay' : byZelle ? 'Pay with Zelle' : 'Proceed to Checkout';
+  const nextLabel = isLoading ? 'Processing...' : !formSubmitted ? 'Fill out form' : !haveContact ? 'Enter Contact Info' : payLabel;
   const nextOnPhone = () => {
     setShowMobileCart(false);
     if (!formSubmitted) openForm();
@@ -820,8 +849,8 @@ export default function Register() {
   const discountAmount = CartManager.getDiscountAmount();
   const cartTotal = CartManager.getCartTotal();
   const freeTest = CartManager.isFreeTest();
-  const feeNote = byZelle ? (freeTest ? "Testing: you'll send just $1." : 'No card fee') : freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout';
-  const payChoice = zelle && somethingToPay ? <PayChoice value={payWith} onChange={choosePayWith} /> : null;
+  const feeNote = mustChoose ? (freeTest ? FREE_CHECKOUT_NOTE : 'Cards have a 3.6% fee. Zelle has no fee.') : byZelle ? (freeTest ? "Testing: you'll send just $1." : 'No card fee') : freeTest ? FREE_CHECKOUT_NOTE : '+ 3.6% card fee at checkout';
+  const payChoice = zelle && somethingToPay && formSubmitted ? <PayChoice value={payWith} ask={askPayWith} onChange={choosePayWith} /> : null;
   const hasDiscount = discountAmount > 0;
 
   const registrationFormBaseUrl = locationData[currentLocation].formUrl;
@@ -1165,7 +1194,7 @@ export default function Register() {
                         <button type="button" onClick={() => setShowContactModal(true)} className="mx-auto mt-2 block px-4 py-2 font-bold text-brand">
                           Edit info
                         </button>
-                        {payChoice && <div className="mb-4 mt-2">{payChoice}</div>}
+                        {payChoice && <div id="pay-choice" className="mb-4 mt-2">{payChoice}</div>}
                       </>
                     ) : (
                       <BrandButton className="mt-6 w-full" onClick={() => setShowContactModal(true)}>Enter Contact Info to Checkout</BrandButton>
@@ -1323,8 +1352,6 @@ export default function Register() {
                     <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
-                {/* After the form it's next to the details instead. */}
-                {payChoice && !formSubmitted && <div className="mb-4">{payChoice}</div>}
                 <div className="mb-1 flex justify-between text-xl font-bold">
                   <span className="text-ink">Total</span>
                   <span className="text-ink">${cartTotal.toFixed(2)}</span>
@@ -1357,7 +1384,7 @@ export default function Register() {
                         <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Processing…</span>
                       ) :
                        !parentEmail.trim() || !childName.trim() ? 'Enter Contact Info' :
-                       byZelle ? 'Pay with Zelle' : 'Proceed to Checkout'}
+                       payLabel}
                     </Button>
                   )}
                   {cartItems.length > 1 && <button type="button" onClick={clearCart} className="mx-auto block px-4 py-1.5 font-bold text-brand hover:underline">Clear Cart</button>}
@@ -1707,7 +1734,7 @@ export default function Register() {
                     }}
                     disabled={!parentEmail.trim() || !childName.trim() || isLoading || isApplyingCode}
                   >
-                    {isLoading ? 'Processing...' : isApplyingCode ? 'Applying code...' : byZelle ? 'Pay with Zelle' : `Proceed to Checkout — $${cartTotal.toFixed(2)}`}
+                    {isLoading ? 'Processing...' : isApplyingCode ? 'Applying code...' : mustChoose || byZelle ? payLabel : `Proceed to Checkout — $${cartTotal.toFixed(2)}`}
                   </Button>
 
                   <p className="text-center text-ink/70 text-sm">
