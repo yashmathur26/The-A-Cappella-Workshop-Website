@@ -29,21 +29,28 @@ export const healthFacts = (health: HealthAnswers | null | undefined): [string, 
   });
 
 /** What a camper has to hand in. */
-export type FormName = "health" | "questionnaire";
-export const FORM_TITLES: Record<FormName, string> = {
+export type FormName = "health" | "questionnaire" | `x-${string}`;
+/** A form asked for one summer. Optional ones are listed for families, but never counted as missing or chased in reminder emails. */
+export type CampForm = { name: FormName; title: string; optional: boolean };
+export const FORM_TITLES = {
   health: "Health and emergency form",
   questionnaire: "Student questionnaire",
 };
 
-/** Nice to have: it's listed for families, but never counted as missing or chased in reminder emails. */
-export const isOptional = (form: FormName) => form === "questionnaire";
-export const isFormDone = (c: Pick<DashboardCamper, "health" | "questionnaireDone">, form: FormName) => (form === "health" ? Boolean(c.health) : c.questionnaireDone);
+type Done = Pick<DashboardCamper, "health" | "sent">;
+export const isFormDone = (c: Done, form: FormName) => (form === "health" ? Boolean(c.health) : c.sent.includes(form));
+
+/** Forms other than the health form that have gone to Google. The ones camp added are kept in the `media` column, by id. */
+export const sentForms = (row: { questionnaire?: unknown; media?: any } | null | undefined): FormName[] => [
+  ...(row?.questionnaire ? ["questionnaire" as const] : []),
+  ...Object.keys(row?.media ?? {}).filter((k): k is `x-${string}` => k.startsWith("x-")),
+];
 
 /** The forms this camper still has to do. Optional ones aren't among them. */
-export const formsLeft = (c: Pick<DashboardCamper, "formsSeason" | "health" | "questionnaireDone">, names: FormName[]): FormName[] =>
+export const formsLeft = (c: Done & Pick<DashboardCamper, "formsSeason">, forms: CampForm[]): CampForm[] =>
   c.formsSeason === null
     ? []
-    : names.filter((n) => !isOptional(n) && !isFormDone(c, n));
+    : forms.filter((f) => !f.optional && !isFormDone(c, f.name));
 
 export type DashboardEnrollment = {
   id: string;
@@ -67,7 +74,8 @@ export type DashboardCamper = {
   /** Set only while the camper has a week still to come. */
   formsSeason: number | null;
   health: HealthAnswers | null;
-  questionnaireDone: boolean;
+  /** The other forms they've sent. */
+  sent: FormName[];
 };
 
 export type DashboardData = {
@@ -80,7 +88,7 @@ export type DashboardData = {
   };
   campers: DashboardCamper[];
   /** The forms asked for this summer. */
-  formNames: FormName[];
+  forms: CampForm[];
   /** True when Stripe couldn't be reached and saved figures are shown. */
   stale: boolean;
 };

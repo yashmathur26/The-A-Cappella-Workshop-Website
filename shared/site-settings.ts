@@ -87,14 +87,26 @@ export type FaqSetting = z.infer<typeof faqSchema>;
 
 const formLink = z.string().trim().max(400).refine((u) => /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/.test(u), "Use a Google Form link");
 const blank = z.literal("");
+/** A form camp added itself, filled in on the account page after signing up. */
+export const extraFormSchema = z.object({
+  id: z.string().regex(/^x-[a-z0-9]{6,12}$/),
+  title: words("The name", 80),
+  url: formLink,
+  /** Counted as missing until it's done, and reminder emails ask for it. */
+  required: z.boolean(),
+});
+export type ExtraForm = z.infer<typeof extraFormSchema>;
+export const MAX_EXTRA_FORMS = 10;
 /** One summer's links. Blank until they've been added. */
 const summerLinksSchema = z.object({
   lexington: formLink.or(blank), "newton-wellesley": formLink.or(blank), wayland: formLink.or(blank),
   health: formLink.or(blank), questionnaire: formLink.or(blank),
+  extra: z.array(extraFormSchema).max(MAX_EXTRA_FORMS, `You can add up to ${MAX_EXTRA_FORMS} forms`)
+    .refine((x) => new Set(x.map((f) => f.id)).size === x.length, "That form is already on the list").default([]),
   tracker: z.string().trim().max(400).refine((u) => /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(u), "Use a Google Sheets link").or(blank),
 });
 export type SummerLinks = z.infer<typeof summerLinksSchema>;
-export const NO_LINKS: SummerLinks = { lexington: "", "newton-wellesley": "", wayland: "", health: "", questionnaire: "", tracker: "" };
+export const NO_LINKS: SummerLinks = { lexington: "", "newton-wellesley": "", wayland: "", health: "", questionnaire: "", extra: [], tracker: "" };
 /** By year, so one summer's answers and payments never land with another's. */
 export const formsSchema = z.record(z.string().regex(/^20\d{2}$/), summerLinksSchema);
 export type FormsSetting = z.infer<typeof formsSchema>;

@@ -11,9 +11,10 @@ import { CartManager } from "@/lib/cart";
 import { PayChoice, type PayWith } from "@/components/PayChoice";
 import { useZelleOn } from "@/lib/zelle";
 import { glideTo } from "@/lib/glide";
+import { useCameBack } from "@/hooks/use-came-back";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
-import { FORM_TITLES, formsLeft, isFormDone, isOptional, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
+import { formsLeft, isFormDone, type CampForm as Form, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
 
 const KEY = ["/api/parent/dashboard"];
 
@@ -25,9 +26,9 @@ const amountDue = (c: DashboardCamper) => c.enrollments.reduce((sum, e) => sum +
 const currentWeeks = (c: DashboardCamper) => c.enrollments.filter((e) => !e.isPast || e.balanceDueCents > 0);
 
 /** One line that says what a camper still needs, so nothing hides behind a tab. */
-function summary(c: DashboardCamper, names: FormName[]) {
+function summary(c: DashboardCamper, forms: Form[]) {
   const due = amountDue(c);
-  const left = formsLeft(c, names).length;
+  const left = formsLeft(c, forms).length;
   const todo = [due > 0 && `${dollars(due)} due`, left > 0 && `${plural(left, "form")} left`].filter(Boolean);
   if (todo.length) return todo.join(", ");
   return currentWeeks(c).length ? "All set for camp" : WEEKS_ANNOUNCED ? "No upcoming weeks" : WEEKS_COMING_SOON;
@@ -57,6 +58,12 @@ function Week({ week }: { week: DashboardEnrollment }) {
   useEffect(() => {
     if (choosing) choice.current?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
   }, [choosing]);
+
+  useCameBack(() => {
+    setBusy(false);
+    setChoosing(false);
+    setPayWith("card");
+  });
 
   const pay = async () => {
     setBusy(true);
@@ -109,11 +116,11 @@ function Week({ week }: { week: DashboardEnrollment }) {
 }
 
 /** One of camp's Google Forms, with whatever it asks today. */
-function CampForm({ form, camper, open, onSaved }: { form: FormName; open: boolean; camper: DashboardCamper; onSaved: (patch: Partial<DashboardCamper>) => void }) {
-  const url = `/api/forms/${form}?season=${camper.formsSeason}`;
+function CampForm({ form, camper, open, onSaved }: { form: Form; open: boolean; camper: DashboardCamper; onSaved: (patch: Partial<DashboardCamper>) => void }) {
+  const url = `/api/forms/${form.name}?season=${camper.formsSeason}`;
   const { data: view, isError, refetch } = useQuery<FormView>({ queryKey: [url], queryFn: () => api("GET", url), retry: 1, staleTime: 5 * 60_000 });
-  const health = form === "health";
-  if (!health && camper.questionnaireDone) return <p className="whitespace-pre-line pb-8 pt-2">{view?.closing || "All done. Thank you!"}</p>;
+  const health = form.name === "health";
+  if (!health && isFormDone(camper, form.name)) return <p className="whitespace-pre-line pb-8 pt-2">{view?.closing || "All done. Thank you!"}</p>;
   // The health form is saved here first, so it only has to be one we can show.
   if (view ? !(health ? view.drawable : view.supported) : isError) {
     return (
@@ -135,11 +142,11 @@ function CampForm({ form, camper, open, onSaved }: { form: FormName; open: boole
         bar={open && !(health && camper.health)}
         view={view} busyLabel={health ? "Saving…" : "Sending…"}
         initial={health ? saved : theirName} known={health ? theirName : undefined}
-        submitLabel={!health ? "Submit questionnaire" : camper.health ? "Save changes" : "Submit health form"}
+        submitLabel={!health ? form.name === "questionnaire" ? "Submit questionnaire" : "Submit form" : camper.health ? "Save changes" : "Submit health form"}
         onSubmit={async (answers) => {
           if (!health) {
-            await api("POST", `/api/parent/campers/${camper.id}/questionnaire`, { answers });
-            return onSaved({ questionnaireDone: true });
+            await api("POST", `/api/parent/campers/${camper.id}/${form.name}`, { answers });
+            return onSaved({ sent: [...camper.sent, form.name] });
           }
           try {
             const done = await api("PUT", `/api/parent/campers/${camper.id}/health`, { answers, version: view.version });
@@ -155,8 +162,8 @@ function CampForm({ form, camper, open, onSaved }: { form: FormName; open: boole
   );
 }
 
-function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: FormName[]; goToForms: boolean }) {
-  const [open, setOpen] = useState<FormName | null>(() => (goToForms ? formsLeft(camper, names)[0] ?? null : null));
+function Forms({ camper, forms, goToForms }: { camper: DashboardCamper; forms: Form[]; goToForms: boolean }) {
+  const [open, setOpen] = useState<FormName | null>(() => (goToForms ? formsLeft(camper, forms)[0]?.name ?? null : null));
   const section = useRef<HTMLElement>(null);
   // From "Fill out forms" on the thank-you page.
   useEffect(() => {
@@ -167,8 +174,8 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const rows = useRef<Partial<Record<FormName, HTMLButtonElement | null>>>({});
-  const left = formsLeft(camper, names);
-  const done = names.filter((n) => isFormDone(camper, n)).length;
+  const left = formsLeft(camper, forms).map((f) => f.name);
+  const done = forms.filter((f) => isFormDone(camper, f.name)).length;
 
   // Finishing one form opens the next unfinished one.
   const onSaved = (form: FormName, patch: Partial<DashboardCamper>) => {
@@ -187,9 +194,10 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
   return (
     <section ref={section} className="scroll-mt-28" aria-labelledby={`forms-${camper.id}`}>
       <h2 id={`forms-${camper.id}`} className="sr-only">Camp forms</h2>
-      <p aria-live="polite" className="sr-only">{done} of {names.length} completed</p>
+      <p aria-live="polite" className="sr-only">{done} of {forms.length} completed</p>
       <ul>
-        {names.map((form) => {
+        {forms.map((f) => {
+          const form = f.name;
           const complete = isFormDone(camper, form);
           const isOpen = open === form;
           const panel = `form-${form}-${camper.id}`;
@@ -204,16 +212,16 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
                 <Tick done={complete} />
                 <span className="flex-1 sm:flex sm:items-center sm:justify-between sm:gap-6">
                   <span className="block">
-                    <span className="block text-xl font-bold transition-colors group-hover:text-brand">{FORM_TITLES[form]}</span>
-                    <span className="block text-base text-ink/75">{form === "health" ? "For a parent or guardian" : `For ${camper.name.split(" ")[0]} to fill out`}</span>
+                    <span className="block break-words text-xl font-bold transition-colors group-hover:text-brand">{f.title}</span>
+                    {(form === "health" || form === "questionnaire") && <span className="block text-base text-ink/75">{form === "health" ? "For a parent or guardian" : `For ${camper.name.split(" ")[0]} to fill out`}</span>}
                   </span>
-                  <span className={`block font-bold ${complete ? "text-brand-third" : isOptional(form) ? "text-ink/75" : "text-brand"}`}>{complete ? "Completed" : isOptional(form) ? "Optional" : "Fill out"}</span>
+                  <span className={`block font-bold ${complete ? "text-brand-third" : f.optional ? "text-ink/75" : "text-brand"}`}>{complete ? "Completed" : f.optional ? "Optional" : "Fill out"}</span>
                 </span>
                 <ChevronDown size={24} aria-hidden className={`shrink-0 text-brand transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} />
               </button>
               <div id={panel} className="fold" data-open={isOpen}>
                 <div className="px-1 sm:pl-[3.25rem]">
-                  <CampForm form={form} open={isOpen} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
+                  <CampForm form={f} open={isOpen} camper={camper} onSaved={(patch) => onSaved(form, patch)} />
                 </div>
               </div>
             </li>
@@ -224,10 +232,10 @@ function Forms({ camper, names, goToForms }: { camper: DashboardCamper; names: F
   );
 }
 
-function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; names: FormName[]; goToForms: boolean }) {
+function CamperView({ camper, forms, goToForms }: { camper: DashboardCamper; forms: Form[]; goToForms: boolean }) {
   const weeks = currentWeeks(camper);
   const past = camper.enrollments.filter((e) => e.isPast && e.balanceDueCents === 0);
-  const hasForms = camper.formsSeason !== null && names.length > 0;
+  const hasForms = camper.formsSeason !== null && forms.length > 0;
 
   return (
     <>
@@ -236,7 +244,7 @@ function CamperView({ camper, names, goToForms }: { camper: DashboardCamper; nam
           <section aria-label="Weeks and payments" className="pt-2">
             <ul>{weeks.map((w) => <Week key={w.id} week={w} />)}</ul>
           </section>
-          {hasForms && <Forms camper={camper} names={names} goToForms={goToForms} />}
+          {hasForms && <Forms camper={camper} forms={forms} goToForms={goToForms} />}
         </>
       )}
       {weeks.length === 0 && WEEKS_ANNOUNCED && <Link href={`/camp-registration?child=${camper.id}`} className="btn">Register {camper.name.split(" ")[0]} for camp</Link>}
@@ -370,6 +378,7 @@ function AccountSection({ parent, google }: { parent: DashboardData["parent"]; g
 export default function Dashboard() {
   const { data: session } = useSession();
   const { data, error, isLoading, refetch } = useQuery<DashboardData>({ queryKey: KEY, queryFn: () => api("GET", KEY[0]) });
+  useCameBack(() => void refetch()); // they may have paid since
   const [justPaid] = useState(() => new URLSearchParams(window.location.search).get("paid") === "1");
 
   // Nothing stays in the cart once something has been paid for.
@@ -394,8 +403,8 @@ export default function Dashboard() {
     if (signedOut) window.location.replace("/login?next=/dashboard");
   }, [signedOut]);
   const campers = data?.campers ?? [];
-  const names = data?.formNames ?? [];
-  const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, names).length) : undefined) ?? campers[0];
+  const forms = data?.forms ?? [];
+  const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, forms).length) : undefined) ?? campers[0];
 
   return (
     <div className="wrap min-h-[70vh] pb-16 pt-6 lg:pt-8">
@@ -446,7 +455,7 @@ export default function Dashboard() {
           {campers.length === 1 ? (
             <div className="border-b border-line pb-4 pt-6">
               <h2 className="break-words text-2xl font-black text-brand">{camper.name}</h2>
-              <p>{summary(camper, names)}</p>
+              <p>{summary(camper, forms)}</p>
             </div>
           ) : (
             <div role="group" aria-label="Your campers" className="grid grid-cols-2 pt-5 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
@@ -458,13 +467,13 @@ export default function Dashboard() {
                     className={`group min-w-0 border-b-4 py-3 pr-4 text-left transition-colors ${on ? "border-brand" : "border-line hover:border-brand/40"}`}
                   >
                     <span className={`block break-words text-xl leading-tight transition-colors ${on ? "font-black text-brand" : "font-bold text-ink/75 group-hover:text-brand"}`}>{c.name}</span>
-                    <span className="mt-1 block text-base leading-snug text-ink/75">{summary(c, names)}</span>
+                    <span className="mt-1 block text-base leading-snug text-ink/75">{summary(c, forms)}</span>
                   </button>
                 );
               })}
             </div>
           )}
-          <CamperView key={camper.id} camper={camper} names={names} goToForms={wantsForms && !picked} />
+          <CamperView key={camper.id} camper={camper} forms={forms} goToForms={wantsForms && !picked} />
         </>
       )}
 

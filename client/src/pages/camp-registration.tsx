@@ -1,3 +1,4 @@
+import { useCameBack } from '@/hooks/use-came-back';
 import { properName } from "@shared/names";
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
@@ -94,6 +95,11 @@ function serverMessage(error: unknown): string {
 export default function Register() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  useCameBack(() => {
+    setIsLoading(false);
+    setCheckoutTransition(false);
+    setPaymentStatus('none');
+  });
   const [showForm, setShowForm] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
   const [registrationIds, setRegistrationIds] = useState<string[]>([]);

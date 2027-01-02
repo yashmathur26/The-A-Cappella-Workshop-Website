@@ -6,7 +6,7 @@ import type { DashboardData } from "@shared/parent-forms";
 import { requireParent, sameOrigin, type Parent } from "./auth";
 import { expensesSoon } from "./expenses";
 import { deliverForms } from "./form-jobs";
-import { AnswerError, FormChangedError, formNames, healthUrl, questionnaireUrl, readHealthAnswers, submitAnswers } from "./google-forms";
+import { AnswerError, FormChangedError, campForms, healthUrl, otherFormUrl, readHealthAnswers, submitAnswers } from "./google-forms";
 import { answersSchema } from "./form-routes";
 import { loadCampers } from "./parent-data";
 import { syncParent } from "./parent-sync";
@@ -44,7 +44,7 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
       const data: DashboardData = {
         parent: { email: parent.email, name: profile.data?.full_name ?? "", google: parent.google, reminders: !parent.remindersOff },
         campers,
-        formNames: formNames(Math.max(0, ...campers.map((c) => c.formsSeason ?? 0)) || undefined),
+        forms: campForms(Math.max(0, ...campers.map((c) => c.formsSeason ?? 0)) || undefined),
         stale,
       };
       res.json(data);
@@ -108,7 +108,8 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
     }
   });
 
-  api.post("/campers/:camperId/questionnaire", async (req: Request, res: Response) => {
+  // The questionnaire, or a form camp added. Only whether it was sent is kept here; the answers go to Google.
+  api.post("/campers/:camperId/:form", async (req: Request, res: Response) => {
     const parent = res.locals.parent as Parent;
     const answers = answersSchema.safeParse(req.body?.answers);
     if (!answers.success) return res.status(400).json({ message: "Those answers couldn't be read. Please try again." });
@@ -116,30 +117,36 @@ export function registerParentRoutes(app: Express, stripe: Stripe | null) {
       const db = dbAsParent(parent.accessToken);
       const camper = await openCamper(req, res, db, parent);
       if (!camper) return;
-      const url = questionnaireUrl(camper.formsSeason);
-      if (!url) return res.status(404).json({ message: "Unknown form" });
-      if (camper.questionnaireDone) return res.json({ ok: true });
-      const mark = async (questionnaire: object | null) => {
-        const { error } = await db.from("camper_forms").upsert(
-          { camper_id: camper.id, parent_id: parent.id, season: camper.formsSeason, questionnaire },
-          { onConflict: "camper_id,season" },
-        );
+      const form = campForms(camper.formsSeason).find((f) => f.name === req.params.form && f.name !== "health")?.name;
+      const url = form && otherFormUrl(form, camper.formsSeason);
+      if (!url) return res.status(404).json({ message: "Camp isn't asking for this form any more. Reload the page to see what's left." });
+      if (camper.sent.includes(form)) return res.json({ ok: true });
+      const mark = async (at: string | null) => {
+        const row = { camper_id: camper.id, parent_id: parent.id, season: camper.formsSeason };
+        let patch: object = { questionnaire: at && { submittedAt: at } };
+        if (form !== "questionnaire") {
+          const { data, error } = await db.from("camper_forms").select("media").eq("camper_id", camper.id).eq("season", camper.formsSeason).maybeSingle();
+          if (error) throw new Error(error.message);
+          const { [form]: _was, ...others } = (data?.media ?? {}) as Record<string, string>;
+          patch = { media: at ? { ...others, [form]: at } : others };
+        }
+        const { error } = await db.from("camper_forms").upsert({ ...row, ...patch }, { onConflict: "camper_id,season" });
         if (error) throw new Error(error.message);
       };
       // Marked first: if that can't be saved, nothing has gone to Google twice.
-      await mark({ submittedAt: new Date().toISOString() });
+      await mark(new Date().toISOString());
       try {
         await submitAnswers(url, answers.data, () => parent.email);
       } catch (err) {
         await mark(null);
         if (err instanceof AnswerError) return res.status(400).json({ message: err.message, field: err.field });
-        console.error("[forms] questionnaire not sent:", err instanceof Error ? err.message : err);
+        console.error("[forms] camp form not sent:", err instanceof Error ? err.message : err);
         return res.status(502).json({ message: "We couldn't send your answers just now. They're still here, so please try again." });
       }
       expensesSoon();
       res.json({ ok: true });
     } catch (err) {
-      fail(res, "save questionnaire", err);
+      fail(res, "save camp form", err);
     }
   });
 

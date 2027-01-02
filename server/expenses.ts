@@ -10,7 +10,7 @@ import {
   addPaymentColumn, addRevenueLine, dateTab, dueDate, fillExpenses, findWeekTab, isOnSheet, newExpensesTab, newSummaryTab, newWeekTab, numberedTabs, planChanges, readWeekTab, samePerson, summaryRows, tabTitle, writeSummary,
   type Card, type Hold, type Level, type PlannedWeek, type Signup, type ZelleIn,
 } from "./expenses-plan";
-import { formNames } from "./google-forms";
+import { campForms } from "./google-forms";
 import { changeSheet, listTabs, readTabs, SheetAccessError, sheetsAccount, spreadsheetId, type SheetRequest } from "./google-sheets";
 import { IGNORED_SESSIONS } from "./ignored-sessions";
 import { recordProblem } from "./site-problems";
@@ -93,7 +93,7 @@ function addCards(a: Card | undefined, b: Card): Card {
 export function buildSignups(all: Everyone, cards: Map<string, Card>, answers: FormAnswers, year: number, weekIds: Set<string>): Signup[] {
   const everyone = forSummer(all, year);
   const families = groupFamilies(everyone.people);
-  const forms = formNames(year);
+  const forms = campForms(year).map((f) => f.name);
   type Draft = Signup & { names: string[] };
   const list: Draft[] = [];
   const draftFor = (name: string, emails: string[]): Draft => {

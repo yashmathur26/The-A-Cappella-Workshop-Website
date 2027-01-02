@@ -1,9 +1,9 @@
 import { properName } from "@shared/names";
 import { createHash } from "crypto";
-import { checkAnswers, findField, headings, REGISTRATION_FORMS, type FormAnswers, type FormField, type FormLocation, type FormView } from "@shared/google-form";
+import { checkAnswers, findField, headings, REGISTRATION_FORMS, studentNameField, type FormAnswers, type FormField, type FormLocation, type FormView } from "@shared/google-form";
 import { isShown } from "@shared/site-settings";
 import { formLinks } from "./site-settings";
-import { SHIRT_FIELD, SHIRT_SIZES, type FormName, type HealthAnswers } from "@shared/parent-forms";
+import { FORM_TITLES, SHIRT_FIELD, SHIRT_SIZES, type CampForm, type HealthAnswers } from "@shared/parent-forms";
 
 /**
  * Shows Google Forms in our own design and sends the answers back into them,
@@ -17,12 +17,16 @@ import { SHIRT_FIELD, SHIRT_SIZES, type FormName, type HealthAnswers } from "@sh
  */
 
 export const healthUrl = (season?: number) => formLinks(season).health || undefined;
-export const questionnaireUrl = (season?: number) => formLinks(season).questionnaire || undefined;
+/** The questionnaire, or a form camp added. */
+export const otherFormUrl = (name: string, season?: number) =>
+  (name === "questionnaire" ? formLinks(season).questionnaire : formLinks(season).extra.find((f) => f.id === name)?.url) || undefined;
 
-/** Each form is only asked for once its Google Form is set. */
-export const formNames = (season?: number): FormName[] => [
-  ...(healthUrl(season) ? ["health" as const] : []), ...(questionnaireUrl(season) ? ["questionnaire" as const] : []),
-];
+/** What families are asked for after signing up, the ones they must do first. Each only once its Google Form is set. */
+export const campForms = (season?: number): CampForm[] => [
+  ...(healthUrl(season) ? [{ name: "health" as const, title: FORM_TITLES.health, optional: false }] : []),
+  ...(otherFormUrl("questionnaire", season) ? [{ name: "questionnaire" as const, title: FORM_TITLES.questionnaire, optional: true }] : []),
+  ...formLinks(season).extra.map((f) => ({ name: f.id as `x-${string}`, title: f.title, optional: !f.required })),
+].sort((a, b) => Number(a.optional) - Number(b.optional));
 
 const isGoogleForm = (url: string) => /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/.test(url);
 
@@ -216,6 +220,7 @@ export async function formProblem(url: string, which: string): Promise<string | 
       return 'This form needs a question that starts with "Student name" and one called "Parent/guardian email", so the website knows who is signing up. Until then families will see the Google Form itself.';
     }
     if (hasCaptcha(html)) return 'In this form\'s settings, under Responses, turn off "Send responders a copy of their response". Until then the website can\'t send answers to it.';
+    if (which === "extra" && !studentNameField(view)) return 'This form doesn\'t ask for the student\'s name, so you won\'t know who each answer is about. Add a short answer question called "Student name". The website fills it in for them.';
     return null;
   } catch (err) {
     return `The website can't use this form: ${err instanceof Error ? err.message : String(err)}.`;

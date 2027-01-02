@@ -1,5 +1,5 @@
 /** Shapes shared by the admin page and server/admin-routes.ts. */
-import type { HealthAnswers } from "./parent-forms";
+import type { CampForm, HealthAnswers } from "./parent-forms";
 import { isShown } from "./site-settings";
 
 export const OWNER_EMAIL = "theacappellaworkshop@gmail.com";
@@ -32,7 +32,7 @@ export type AdminStudent = {
   /** How many reminder emails about this student have gone out this summer. */
   reminders?: number;
   /** Null until the parent signs in: only then can they fill the forms in on the site. */
-  account: { parentName: string; health: HealthAnswers | null; questionnaireDone: boolean; formsDone: number; formsAsked: number } | null;
+  account: { parentName: string; health: HealthAnswers | null; forms: (CampForm & { done: boolean })[]; formsDone: number; formsAsked: number } | null;
 };
 
 export type AdminStudents = { students: AdminStudent[]; sheetLoaded: boolean; checkedAt: string };

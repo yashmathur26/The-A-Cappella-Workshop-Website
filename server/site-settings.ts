@@ -27,6 +27,7 @@ const defaults = (): All => ({
       wayland: process.env.VITE_WAYLAND_FORM_EMBED_URL?.trim() || REGISTRATION_FORMS.wayland,
       health: process.env.GOOGLE_FORM_HEALTH_URL?.trim() || "",
       questionnaire: process.env.GOOGLE_FORM_QUESTIONNAIRE_URL?.trim() || "",
+      extra: [],
       tracker: process.env.TRACKER_SHEET_CSV_URL?.trim() || DEFAULT_TRACKER,
     },
   },

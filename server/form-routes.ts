@@ -6,7 +6,7 @@ import { expensesSoon } from "./expenses";
 import { isAccountPreview } from "./preview-accounts";
 import { limitPerVisitor } from "./rate-limit";
 import { recordProblem } from "./site-problems";
-import { AnswerError, healthUrl, healthView, isFormLocation, loadForm, questionnaireUrl, registrationFormUrl, submitAnswers } from "./google-forms";
+import { AnswerError, healthUrl, healthView, isFormLocation, loadForm, otherFormUrl, registrationFormUrl, submitAnswers } from "./google-forms";
 
 export const answersSchema = z.record(
   z.string().max(40),
@@ -18,8 +18,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /** Someone may have edited a Google Form in a way the website can't follow. */
 const tellAdmins = (name: string, detail: string) =>
   void recordProblem({
-    kind: "form", detail, page: name === "health" || name === "questionnaire" ? "/dashboard" : "/camp-registration",
-    message: `The website can't show the ${name === "health" ? "health" : name === "questionnaire" ? "questionnaire" : "registration"} form. Under Forms, press "Check it works" to see why.`,
+    kind: "form", detail, page: isFormLocation(name) ? "/camp-registration" : "/dashboard",
+    message: `The website can't show the ${name === "health" ? "health" : name === "questionnaire" ? "questionnaire" : isFormLocation(name) ? "registration" : "extra"} form. Under Forms, press "Check it works" to see why.`,
   });
 
 /** Google Forms shown in our own design. The answers go to the same form and Sheet. */
@@ -27,7 +27,7 @@ export function registerFormRoutes(app: Express) {
   app.get("/api/forms/:name", async (req, res) => {
     const { name } = req.params;
     const season = Number(req.query.season) || undefined;
-    const url = name === "health" ? healthUrl(season) : name === "questionnaire" ? questionnaireUrl(season) : isFormLocation(name) ? registrationFormUrl(name) : undefined;
+    const url = name === "health" ? healthUrl(season) : isFormLocation(name) ? registrationFormUrl(name) : otherFormUrl(name, season);
     if (!url) return res.status(404).json({ message: "Unknown form" });
     try {
       const { pages: _pages, cantDraw, ...view } = (await loadForm(url)).view;

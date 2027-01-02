@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { FORM_TITLES, healthOf, isOptional } from "@shared/parent-forms";
+import { FORM_TITLES, healthOf, isFormDone, sentForms } from "@shared/parent-forms";
 import { findWeek } from "@shared/site-settings";
 import type { AdminReminders } from "@shared/admin";
 import { forSummer, groupStudents, listUsers, loadEveryone, loadFormAnswers, type Everyone, type FormAnswers } from "./admin-data";
@@ -7,7 +7,7 @@ import { groupFamilies, type Families } from "./families";
 import { classifyPayment, namesLikelySame, normalizeChildName } from "./balance";
 import { emailsLeftToday, sendRawEmail } from "./brevo";
 import { button, CAMP_EMAIL, emailPage, escapeHtml, letterPage, link, list, smallText, text } from "./email-layout";
-import { formNames } from "./google-forms";
+import { campForms } from "./google-forms";
 import { seasonOf } from "./parent-sync";
 import { recordProblem } from "./site-problems";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
@@ -98,7 +98,7 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
   const formsLeft = (email: string, name: string, season: number) => {
     const n = normalizeChildName(name);
     const rows = (parentsOf.get(`${season}|${email}|${n}`) ?? [email]).flatMap((e) => answers.get(`${e}|${n}`)?.forms ?? []).filter((f) => f.season === season);
-    return formNames(season).filter((f) => !isOptional(f) && !rows.some((r) => (f === "health" ? healthOf(r) : Boolean(r.questionnaire))));
+    return campForms(season).filter((f) => !f.optional && !rows.some((r) => isFormDone({ health: healthOf(r), sent: sentForms(r) }, f.name)));
   };
 
   // The name typed next to this email. A form can carry two emails and one name,
@@ -130,7 +130,7 @@ export function planReminders(everyone: Everyone, answers: FormAnswers, sent: Ma
       seasons.set(`${normalizeChildName(h.studentName)}|${season}`, { camper: h.studentName, season });
     }
     const forms = Array.from(seasons.values())
-      .map(({ camper, season }) => ({ camper, forms: formsLeft(r.parentEmail, camper, season).map((f) => FORM_TITLES[f]) }))
+      .map(({ camper, season }) => ({ camper, forms: formsLeft(r.parentEmail, camper, season).map((f) => f.title) }))
       .filter((f) => f.forms.length > 0);
     if (!balances.length && !forms.length) continue;
 
@@ -178,6 +178,9 @@ export function firstNameOf(full: string): string {
   return both.length <= 2 && both.every(Boolean) ? both.join(" and ") : "";
 }
 
+/** These read better in small letters. A name camp typed stays as it is. */
+const OUR_TITLES: string[] = Object.values(FORM_TITLES);
+
 /** A short note from the workshop, saying only what this family still has to do. */
 export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; html: string } {
   const camperNames = Array.from(new Set([...r.forms, ...r.balances].map((x) => x.camper)));
@@ -188,7 +191,7 @@ export function reminderEmail(r: Reminder, siteUrl: string): { subject: string; 
   // In full in the subject, so two families with an Ava aren't mixed up in the workshop's inbox.
   const whose = possessive(joined(camperNames.map((n) => n.trim())));
 
-  const formItems = r.forms.flatMap((f) => f.forms.map((title) => `${possessive(short(f.camper))} ${title.toLowerCase()}`));
+  const formItems = r.forms.flatMap((f) => f.forms.map((title) => `${possessive(short(f.camper))} ${OUR_TITLES.includes(title) ? title.toLowerCase() : title}`));
   const balanceItems = r.balances.map((b) => `${possessive(short(b.camper))} remaining balance of ${dollars(b.cents)} for ${b.week}`);
   const items = [...formItems, ...balanceItems].map(escapeHtml);
 

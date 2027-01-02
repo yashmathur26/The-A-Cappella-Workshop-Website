@@ -2,11 +2,11 @@ import express, { type Express, type Request, type Response } from "express";
 import { randomUUID } from "crypto";
 import { parseCookieHeader } from "@supabase/ssr";
 import { safeNextPath } from "@shared/safe-redirect";
-import type { AuthSession, DashboardData, HealthAnswers } from "@shared/parent-forms";
+import type { AuthSession, DashboardData, FormName, HealthAnswers } from "@shared/parent-forms";
 import { OWNER_EMAIL, type AdminStudent } from "@shared/admin";
 import { adminLinks, onlySummer } from "./admin-data";
 import type { AdminSource } from "./admin-routes";
-import { AnswerError, FormChangedError, healthUrl, readHealthAnswers } from "./google-forms";
+import { AnswerError, campForms, FormChangedError, healthUrl, readHealthAnswers } from "./google-forms";
 import { appendCookie, hasSupabaseKeys } from "./supabase";
 
 /**
@@ -20,7 +20,7 @@ export const isAccountPreview = () => process.env.NODE_ENV === "development" && 
 const COOKIE = "tacw-preview";
 const CODE = "123456";
 
-type Account = { email: string; name: string; remindersOff?: boolean; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; questionnaireDone: boolean };
+type Account = { email: string; name: string; remindersOff?: boolean; google?: boolean; confirmed: boolean; balance: number; health: HealthAnswers | null; sent: FormName[] };
 const accounts = new Map<string, Account>();
 const sessions = new Map<string, string>();
 
@@ -28,7 +28,7 @@ const emailOf = (req: Request) => String(req.body?.email ?? "").trim().toLowerCa
 
 function accountFor(email: string, name = ""): Account {
   let a = accounts.get(email);
-  if (!a) accounts.set(email, (a = { email, name, confirmed: false, balance: 35000, health: null, questionnaireDone: false }));
+  if (!a) accounts.set(email, (a = { email, name, confirmed: false, balance: 35000, health: null, sent: [] }));
   return a;
 }
 function signIn(res: Response, account: Account) {
@@ -55,9 +55,9 @@ function dashboard(a: Account): DashboardData {
   return {
     parent: { email: a.email, name: a.name, google: Boolean(a.google), reminders: !a.remindersOff },
     stale: false,
-    formNames: ["health", "questionnaire"],
+    forms: campForms(2026),
     campers: [{
-      id: "sample-camper", name: "Sample Camper", formsSeason: 2026, health: a.health, questionnaireDone: a.questionnaireDone,
+      id: "sample-camper", name: "Sample Camper", formsSeason: 2026, health: a.health, sent: a.sent,
       enrollments: [
         { ...week, id: "s1", balanceItemId: "s1", weekId: "s1", weekLabel: "Sample week, Summer 2027", season: 2027, isPast: false, paidCents: 50000 - a.balance, balanceDueCents: a.balance, status: a.balance ? "deposit_paid" : "paid_in_full" },
         { ...week, id: "s2", balanceItemId: "s2", weekId: "s2", weekLabel: "Sample week, Summer 2026", season: 2026, isPast: true, paidCents: 50000, balanceDueCents: 0, status: "paid_in_full" },
@@ -78,7 +78,7 @@ const SAMPLE_STUDENTS: AdminStudent[] = [
       { weekId: "sample-2027", label: "July 26–30, 2027", location: "Lexington", season: 2027, paidCents: 15000, dueCents: 35000, status: "deposit", signedUpAt: "2027-02-01T15:00:00Z" },
     ],
     account: {
-      parentName: "Sam Sample", questionnaireDone: false, formsDone: 1, formsAsked: 1,
+      parentName: "Sam Sample", forms: [{ name: "health", title: "Health and emergency form", optional: false, done: true }], formsDone: 1, formsAsked: 1,
       health: {
         submittedAt: "2026-06-01T15:00:00Z",
         answers: [
@@ -187,10 +187,10 @@ export function registerPreviewAccounts(app: Express) {
       res.status(500).json({ message: "Something went wrong. Please try again." });
     }
   });
-  app.post("/api/parent/campers/:id/questionnaire", json, (req, res) => {
+  app.post("/api/parent/campers/:id/:form", json, (req, res) => {
     const a = finished(req, res);
     if (!a) return;
-    a.questionnaireDone = true;
+    a.sent.push(req.params.form as FormName);
     res.json({ ok: true });
   });
 

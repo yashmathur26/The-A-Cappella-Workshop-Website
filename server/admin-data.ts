@@ -1,13 +1,13 @@
 import type Stripe from "stripe";
 import type { AdminLinks, AdminPerson, AdminStudent, AdminStudents, AdminWeek } from "@shared/admin";
 import { properName } from "@shared/names";
-import { formsLeft, healthOf, isOptional } from "@shared/parent-forms";
+import { formsLeft, healthOf, isFormDone, sentForms } from "@shared/parent-forms";
 import { isShown, LOCATIONS } from "@shared/site-settings";
 import { getCampLocationName, getCampWeekLabel } from "@shared/camp-week-labels";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifyPayment, computeEveryone, normalizeChildName, type SheetRow } from "./balance";
 import { groupFamilies } from "./families";
-import { formNames } from "./google-forms";
+import { campForms } from "./google-forms";
 import { seasonOf } from "./parent-sync";
 import { dbAsServer } from "./supabase";
 
@@ -167,15 +167,16 @@ export async function loadStudents(stripe: Stripe, db: SupabaseClient, fresh: bo
     const match = s.emails.map((e) => answers.get(`${e}|${normalizeChildName(s.name)}`)).find(Boolean);
     if (!match) return { ...s, account: null };
     const season = year ?? Math.max(0, ...s.weeks.map((w) => w.season ?? 0));
-    const names = formNames(season).filter((n) => !isOptional(n));
+    const forms = campForms(season);
+    const must = forms.filter((f) => !f.optional);
     const row = match.forms.find((f) => f.season === season);
     const health = healthOf(row);
-    const questionnaireDone = Boolean(row?.questionnaire);
+    const sent = sentForms(row);
     return {
       ...s,
       account: {
-        parentName: match.parent?.full_name ?? "", health, questionnaireDone,
-        formsDone: names.length - formsLeft({ formsSeason: season, health, questionnaireDone }, names).length, formsAsked: names.length,
+        parentName: match.parent?.full_name ?? "", health, forms: forms.map((f) => ({ ...f, done: isFormDone({ health, sent }, f.name) })),
+        formsDone: must.length - formsLeft({ formsSeason: season, health, sent }, must).length, formsAsked: must.length,
       },
     };
   });

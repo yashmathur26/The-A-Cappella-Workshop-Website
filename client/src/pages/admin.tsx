@@ -7,7 +7,7 @@ import {
   type AdminLink, type AdminLinks, type AdminPerson, type AdminProblem, type AdminReminders, type AdminStudent, type AdminStudents, type AdminWeek, type ProblemKind, type SiteEditRow,
 } from "@shared/admin";
 import { locationsWithoutForm, SHOWN_LOCATIONS } from "@shared/site-settings";
-import { FORM_TITLES, healthFacts } from "@shared/parent-forms";
+import { healthFacts } from "@shared/parent-forms";
 import { inputClass, Load, plural, Row, useAdmin } from "@/components/admin/ui";
 import { PromoCodes } from "@/components/admin/PromoCodes";
 import { summers, useSettings } from "@/components/admin/settings";
@@ -251,8 +251,7 @@ function StudentDetails({ s }: { s: AdminStudent }) {
       <SendReminder s={s} />
       {s.account ? (
         <Facts rows={[
-          [FORM_TITLES.health, s.account.health ? "Done" : "Not done yet"],
-          [FORM_TITLES.questionnaire, s.account.questionnaireDone ? "Done. The answers are in Google Forms." : "Not done yet (optional)"],
+          ...s.account.forms.map((f): [string, string] => [f.title, f.done ? (f.name === "health" ? "Done" : "Done. The answers are in Google Forms.") : f.optional ? "Not done yet (optional)" : "Not done yet"]),
           ...healthFacts(s.account.health),
         ]} />
       ) : (

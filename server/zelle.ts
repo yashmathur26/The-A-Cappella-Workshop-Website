@@ -552,7 +552,7 @@ export function paidEmail(o: Pick<Order, "childName" | "weeks">, cents: number):
   return {
     subject: `We received your payment for ${o.childName}`,
     html: letterPage(
-      text("Hi,") + text(`We received your ${dollars(cents)} ${what} for ${escapeHtml(o.childName)} for ${escapeHtml(which)}. Thank you!`)
+      text("Hi,") + text(`We received your ${dollars(cents)} ${what} for ${escapeHtml(o.childName)} for ${escapeHtml(which)}.`)
         + text(`You can see your payments and fill in camp forms ${link("on your account page", `${SITE}/dashboard`)}.`)
         + text(`If you have any questions, just reply to this email or write to us at ${link(CAMP_EMAIL, `mailto:${CAMP_EMAIL}`)}.`)
         + text("Best,<br>The A Cappella Workshop"),

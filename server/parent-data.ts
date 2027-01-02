@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getWeekStatus } from "@shared/camp-weeks";
 import { properName } from "@shared/names";
-import { healthOf, type DashboardCamper, type DashboardEnrollment } from "@shared/parent-forms";
+import { healthOf, sentForms, type DashboardCamper, type DashboardEnrollment } from "@shared/parent-forms";
 
 /** A parent's campers, weeks and forms. Pass dbAsParent() for anything a person asked for, so RLS applies. */
 export async function loadCampers(db: SupabaseClient, parentId: string): Promise<DashboardCamper[]> {
@@ -40,7 +40,7 @@ export async function loadCampers(db: SupabaseClient, parentId: string): Promise
         enrollments: mine,
         formsSeason,
         health: healthOf(row),
-        questionnaireDone: Boolean(row?.questionnaire),
+        sent: sentForms(row),
       };
     })
     .filter((c) => c.enrollments.length > 0);

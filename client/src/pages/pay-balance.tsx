@@ -1,3 +1,4 @@
+import { useCameBack } from "@/hooks/use-came-back";
 import { FREE_CHECKOUT } from "@/lib/season";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
@@ -115,6 +116,7 @@ export default function PayBalance() {
   const [isSendingCode, setIsSendingCode] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
+  useCameBack(() => setPayingId(null));
   const [lookupError, setLookupError] = useState("");
   const [codeError, setCodeError] = useState("");
   const [noBalanceMsg, setNoBalanceMsg] = useState("");
