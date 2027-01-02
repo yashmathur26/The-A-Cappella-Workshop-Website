@@ -22,10 +22,10 @@ import { glideTo } from '@/lib/glide';
 import { LastForm } from '@/components/LastForm';
 import { forgetBookedForms, forgetForm, noteFormPaying, savedForms, saveForm, sameWeeks, type SavedForm } from '@/lib/saved-forms';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
-import { useSession } from '@/lib/session';
+import { ApiError, useSession } from '@/lib/session';
 import { useZelleOn } from '@/lib/zelle';
 import { PayChoice, type PayWith } from '@/components/PayChoice';
-import { RegistrationForm } from '@/components/RegistrationForm';
+import { RegistrationForm, resendWithName } from '@/components/RegistrationForm';
 import { useToast } from '@/hooks/use-toast';
 import { useLocation as useWouterLocation } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
@@ -616,6 +616,11 @@ export default function Register() {
     }
   };
 
+  /** Weeks in the cart that this student already has. */
+  const alreadyBooked = (name: string) => {
+    const known = campers.find((c) => sameName(c.name, name));
+    return { known, already: bookedWeeks(known).filter((w) => cart.some((item) => item.weekId === w.weekId)) };
+  };
   const proceedToPayment = async () => {
     if (cart.length === 0) return;
     
@@ -656,8 +661,7 @@ export default function Register() {
       return;
     }
 
-    const known = campers.find((c) => sameName(c.name, childName));
-    const already = bookedWeeks(known).filter((w) => cart.some((item) => item.weekId === w.weekId));
+    const { known, already } = alreadyBooked(childName);
     if (already.length) {
       toast({
         title: `${known!.name} is already signed up`,
@@ -679,6 +683,13 @@ export default function Register() {
     setPaymentStatus('pending');
     
     try {
+      // "Edit info" can change who it's for after the form was sent.
+      const sent = useGoogleForm ? [] : savedForms().filter((f) => f.location === currentLocation && (!f.owner || f.owner === account) && sameWeeks(f.weeks, cart.map((i) => i.weekId))).sort((a, b) => b.at - a.at);
+      if (sent.length && !sent.some((f) => sameName(f.contact.childName, contact.childName))) {
+        const answers = await resendWithName(currentLocation, sent[0].answers, contact.childName);
+        forgetForm(sent[0]);
+        saveForm({ owner: account, location: currentLocation, contact, answers });
+      }
       // Only which weeks and how they're paid: the server works out the price.
       const response = await apiRequest('POST', '/api/create-checkout-session', {
         cartItems: cart.map(({ weekId, paymentType }) => ({ weekId, paymentType })),
@@ -716,7 +727,7 @@ export default function Register() {
       }
       toast({
         title: "Payment Error",
-        description: serverMessage(error),
+        description: error instanceof ApiError ? error.message : serverMessage(error),
         variant: "destructive",
       });
     } finally {
@@ -1208,6 +1219,10 @@ export default function Register() {
                       <RegistrationForm
                         key={`${currentLocation}|${pickedCamper?.id ?? 'new'}|${lastForm?.at ?? ''}`}
                         last={lastForm?.answers}
+                        problemWith={(name) => {
+                          const { known, already } = alreadyBooked(name);
+                          return already.length ? `${known!.name} already has ${already.map((w) => w.weekLabel).join(' and ')}. Enter the other student's name, or take that week out of your cart.` : undefined;
+                        }}
                         child={pickedCamper?.name}
                         location={currentLocation}
                         cart={cart}

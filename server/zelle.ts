@@ -397,6 +397,13 @@ function studentFor(order: Order, week: Order["weeks"][number], students: Studen
   return { student, week: student?.weeks.find((w) => w.weekId === week.weekId) };
 }
 
+/** The same, going only by what they picked on the website. */
+function fromOrder(order: Order, { weekId, label, childName }: Order["weeks"][number]) {
+  const year = findWeek(weekId)?.start.slice(0, 4);
+  if (!year) return { student: undefined, week: undefined };
+  return { student: { id: `${year}|${order.emails[0]}|${normalizeChildName(childName)}`, name: childName, emails: order.emails }, week: { weekId, label, status: "form_only" as const, dueCents: 0 } };
+}
+
 /** What made the website ask, for the admin page. */
 function whyAsk(p: Stored, parts: ZellePart[], expected: Order | undefined, paid: Order[], students: Student[], parentsOf: (s: Student) => string[], sure: boolean): string {
   const sent = dollars(p.cents);
@@ -466,7 +473,7 @@ const SAVING_MS = 3 * 60_000;
 
 export const partsSchema = z.array(z.object({ student: z.string().min(1).max(500), weekId: z.string().min(1).max(100), cents: z.number().int().nonnegative(), full: z.boolean() })).min(1).max(8);
 export type WantedPart = z.infer<typeof partsSchema>[number];
-type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; /** What goes on the sheet, when practicing. */ worth?: number; full: boolean; code?: string; email?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
+type SheetPart = { student: { id: string; name: string; emails: string[] }; week: Pick<AdminWeek, "weekId" | "label" | "onSheet" | "status">; cents: number; /** What goes on the sheet, when practicing. */ worth?: number; full: boolean; code?: string; email?: string; parent?: string; /** What the row should still say. Without it, an admin decided. */ expect?: "none" | "deposit" };
 
 /** Types it onto the week tabs: all the parts, or none of them. */
 export async function writeToSheet(parts: SheetPart[], year: number): Promise<void> {
@@ -520,7 +527,7 @@ async function record(row: Row, parts: SheetPart[], by: string): Promise<void> {
     await write().catch(async (err) => {
       if (!(err instanceof NotOnTab)) throw err;
       // They were kept off the sheet until their money came in.
-      await updateExpenses(parts.map((p) => ({ weekId: p.week.weekId, name: p.student.name, emails: p.student.emails })));
+      await updateExpenses(parts.map((p) => ({ weekId: p.week.weekId, name: p.student.name, emails: p.student.emails, parent: p.parent })));
       await write();
     });
   } catch (err) {
@@ -633,10 +640,14 @@ async function settle(stripe: Stripe | null) {
     const expected = ordersFor(p, now.map((o) => o.order), now.filter((o) => !o.paid).map((o) => o.order));
     let parts: SheetPart[] = [];
     for (const order of expected) {
-      const found = order.weeks.map((w) => ({ w, ...studentFor(order, w, students) }));
+      const found = order.weeks.map((w) => {
+        const known = studentFor(order, w, students);
+        // No form has this student's name or this week, but the money came with the exact note and amount from their page.
+        return { w, ...(known.student || order.balance || !hasCode(p, order) ? known : fromOrder(order, w)) };
+      });
       // Not if they've paid some other way since.
       if (found.every((f) => f.student && f.week && (order.balance ? f.week.dueCents > 0 : f.week.status === "form_only"))) {
-        parts = found.map((f) => ({ student: f.student!, week: f.week!, cents: f.w.cents, worth: f.w.worth, full: f.w.full, code: order.promo, email: order.emails[0] }));
+        parts = found.map((f) => ({ student: f.student!, week: f.week!, cents: f.w.cents, worth: f.w.worth, full: f.w.full, code: order.promo, email: order.emails[0], parent: order.parents[0] }));
         break;
       }
     }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { GoogleFormFields } from "@/components/GoogleFormFields";
-import { api } from "@/lib/session";
+import { api, ApiError } from "@/lib/session";
 import type { CartItem } from "@/lib/cart";
 import { properName } from "@shared/names";
 import { findField, type FormAnswers, type FormLocation, type FormView } from "@shared/google-form";
@@ -29,9 +29,10 @@ function fromCart(view: FormView, cart: CartItem[]): FormAnswers {
 }
 
 /** The location's registration Google Form in our design. Falls back to the Google Form itself. */
-export function RegistrationForm({ location, cart, parent, child, last, onDone, onUseGoogle, onBar }: {
+export function RegistrationForm({ location, cart, parent, child, last, problemWith, onDone, onUseGoogle, onBar }: {
   location: FormLocation; cart: CartItem[]; parent: { email: string; name: string }; /** A child who has signed up before, to save typing. */ child?: string;
   /** What they answered last time. */ last?: FormAnswers;
+  /** Why this student can't be signed up, before anything is sent. */ problemWith: (childName: string) => string | undefined;
   onDone: (contact: RegistrationContact, answers: FormAnswers) => void; onUseGoogle: () => void; onBar: (showing: boolean) => void;
 }) {
   const { data: view, isError } = useQuery<FormView>({
@@ -58,6 +59,8 @@ export function RegistrationForm({ location, cart, parent, child, last, onDone, 
     <GoogleFormFields
       view={view} initial={initial} known={known} submitLabel="Submit form" busyLabel="Sending…" onBar={onBar}
       onSubmit={async (answers) => {
+        const problem = problemWith(first(answers, student.id));
+        if (problem) throw new ApiError(problem, 400, undefined, student.id);
         await api("POST", `/api/forms/registration/${location}`, { answers });
         onDone({ parentEmail: first(answers, email.id), childName: properName(first(answers, student.id)), parentName: first(answers, parentName?.id) }, answers);
       }}
@@ -69,4 +72,13 @@ export function RegistrationForm({ location, cart, parent, child, last, onDone, 
       )}
     />
   );
+}
+
+/** The student's name was changed after the form was sent, so send it again with the new one. Otherwise nobody could match the payment to a form. */
+export async function resendWithName(location: FormLocation, answers: FormAnswers, childName: string): Promise<FormAnswers> {
+  const student = findField(await api<FormView>("GET", `/api/forms/${location}`), "studentName");
+  if (!student) return answers;
+  const fixed = { ...answers, [student.id]: { values: [childName] } };
+  await api("POST", `/api/forms/registration/${location}`, { answers: fixed });
+  return fixed;
 }

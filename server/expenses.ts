@@ -90,7 +90,7 @@ function addCards(a: Card | undefined, b: Card): Card {
 }
 
 /** One entry per student for one summer, from Stripe, the sign-up tab and the forms saved here. */
-export function buildSignups(all: Everyone, cards: Map<string, Card>, answers: FormAnswers, year: number, weekIds: Set<string>): Signup[] {
+export function buildSignups(all: Everyone, cards: Map<string, Card>, answers: FormAnswers, year: number, weekIds: Set<string>, /** Paid for, so they go on even if no form names them. */ arrived: StudentWeek[] = []): Signup[] {
   const everyone = forSummer(all, year);
   const families = groupFamilies(everyone.people);
   const forms = campForms(year).map((f) => f.name);
@@ -124,6 +124,13 @@ export function buildSignups(all: Everyone, cards: Map<string, Card>, answers: F
     s.rows.push(row);
     s.parentName ||= row.parentName; s.parentEmail ||= row.parentEmail || row.emails[0] || "";
     s.studentEmail ||= row.studentEmail; s.code ||= row.code; s.notes ||= row.notes;
+  }
+
+  for (const a of arrived) {
+    if (!weekIds.has(a.weekId)) continue;
+    const s = list.find((x) => samePerson(x, a)) ?? draftFor(a.name, a.emails);
+    s.parentName ||= a.parent ?? ""; s.parentEmail ||= a.emails[0] ?? "";
+    if (!s.weeks.some((w) => w.weekId === a.weekId)) s.weeks.push({ weekId: a.weekId, paid: "none", dueCents: 0, priceCents: getWeekFullPriceCents(a.weekId), card: null, cancelled: false });
   }
 
   return list.filter((s) => s.weeks.length).map(({ names, ...s }) => {
@@ -166,7 +173,7 @@ async function preparePayments(year: number) {
   await sheetsApi.changeSheet(id, addPaymentColumn(tab));
 }
 
-export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false, hold?: Hold, zelle?: ZelleIn[]) {
+export async function syncYear(year: number, everyone: Everyone, cards: Map<string, Card>, answers: FormAnswers, dryRun = false, hold?: Hold, zelle?: ZelleIn[], arrived: StudentWeek[] = []) {
   const id = spreadsheetId(link(year))!;
   const ours = year >= FIRST_AUTOMATIC_YEAR;
   const weeks = settings.camps.weeks.filter((w) => isOnSheet(w) && Number(w.start.slice(0, 4)) === year).sort((a, b) => a.start.localeCompare(b.start));
@@ -213,7 +220,7 @@ export async function syncYear(year: number, everyone: Everyone, cards: Map<stri
     else unreadable.push(tab.title);
   }
 
-  const signups = buildSignups(everyone, cards, answers, year, new Set(weeks.map((w) => w.id)));
+  const signups = buildSignups(everyone, cards, answers, year, new Set(weeks.map((w) => w.id)), arrived);
   const plan = planChanges(signups, planned, tracker, ours, hold, zelle);
   requests.push(...plan.requests);
   const lost = ours && weeks.length ? (parseTracker(tracker.rows, [year]) ?? []).filter((r) => !r.weekIds.length && !r.payment.includes("CANCEL") && r.studentName) : [];
@@ -244,7 +251,7 @@ const labelOf = (w: CampWeekSetting) => weekLabel(w).replace(/,.*$/, "");
 
 let stripe: Stripe | null = null;
 
-export type StudentWeek = { weekId: string; name: string; emails: string[] };
+export type StudentWeek = { weekId: string; name: string; emails: string[]; parent?: string };
 /** Nobody goes on a week's tab until they've paid. `arrived`: whose Zelle money just came in, so they need a row for it. */
 export const onlyPaid = (arrived: StudentWeek[]): Hold => (s, weekId) =>
   !arrived.some((x) => x.weekId === weekId && x.emails.some((e) => s.emails.includes(e)) && samePerson(x, s));
@@ -281,7 +288,7 @@ async function run(arrived: StudentWeek[]) {
     if (!data.sheet.loaded) throw new Error("a tracker sheet couldn't be read");
     for (const year of ready) {
       try {
-        const { changes, notes } = await syncYear(year, data, cards, answers, false, onlyPaid(arrived), zelle);
+        const { changes, notes } = await syncYear(year, data, cards, answers, false, onlyPaid(arrived), zelle, arrived);
         status.set(year, { at: new Date().toISOString(), problem: null, notes });
         if (changes.length) console.log(`[expenses] ${year}: ${changes.length} changes`); // no names in the log
       } catch (err) { failed(year, err); }
