@@ -32,7 +32,7 @@ import { registerParentRoutes } from "./parent-routes";
 import { liveAdmin, registerAdminRoutes, signedInEmail } from "./admin-routes";
 import { isAccountPreview, previewAdmin, previewEmail, registerPreviewAccounts } from "./preview-accounts";
 import { accountsStatus } from "./supabase";
-import { registerZelleRoutes, startZelleOrder, zelleTo } from "./zelle";
+import { justPaidWeeks, registerZelleRoutes, startZelleOrder, zelleTo } from "./zelle";
 import { isFreeCheckout, practiceMetadata, saveTestOrder } from "./test-checkout";
 import { syncFromCheckout } from "./parent-sync";
 
@@ -1042,6 +1042,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       if (toPay.length === 0) {
+        if ((await justPaidWeeks(email.toLowerCase()).catch(() => [])).length) {
+          return res.status(409).json({ message: "We're still adding your last payment. Please try again in a minute." });
+        }
         return res.status(404).json({
           message:
             "No outstanding balance found for this email. If you already paid in full, you're all set!",

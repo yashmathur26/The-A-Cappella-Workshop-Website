@@ -222,9 +222,13 @@ function nextCheckMs(): number | undefined {
 async function arrivedOrders(): Promise<Set<string>> {
   const [rows, orders] = await Promise.all([allRows("zelle"), ordersNow()]);
   const all = orders.map((o) => o.order), waiting = orders.filter((o) => !o.paid).map((o) => o.order);
-  // Just recorded counts too: the order is marked paid a moment after the payment is.
-  return new Set(rows.filter((r) => r.message === "new" || r.message === "saving" || (r.message === "confirmed" && Date.now() - Date.parse(r.last_seen) < 60_000)).map((r) => JSON.parse(r.detail) as Stored)
-    .filter((p) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS).flatMap((p) => ordersFor(p, all, waiting).slice(0, 1).filter((o) => hasCode(p, o)).map((o) => o.id)));
+  const recent = rows.map((r) => ({ r, p: JSON.parse(r.detail) as Stored })).filter(({ p }) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS);
+  const coming = recent.filter(({ r }) => r.message === "new" || r.message === "saving").flatMap(({ p }) => ordersFor(p, all, waiting).slice(0, 1).filter((o) => hasCode(p, o)));
+  // Just recorded counts too, since the order is marked paid a moment later. Only the order it
+  // paid for: the rest of a deposit can be for the same amount, with the same note.
+  const recorded = recent.filter(({ r }) => r.message === "confirmed" && Date.now() - Date.parse(r.last_seen) < 60_000)
+    .flatMap(({ p }) => waiting.filter((o) => hasCode(p, o) && !o.balance && o.cents === p.cents && o.weeks.every((w) => p.parts.some((x) => x.weekId === w.weekId && x.full === w.full))));
+  return new Set([...coming, ...recorded].map((o) => o.id));
 }
 /**
  * Weeks this parent just paid for that may not be on the sheet yet, so their
@@ -524,9 +528,9 @@ async function finish(claimed: Row, payment: Stored, parts: SheetPart[], by: str
   await move(claimed, "confirmed", JSON.stringify(done));
   forgetEveryone();
   expensesSoon();
-  // Whoever was waiting to pay for exactly these weeks isn't any more.
+  // Whoever was waiting to pay for exactly these weeks isn't any more. A deposit doesn't pay the rest.
   for (const o of await ordersNow()) {
-    const covered = !o.paid && o.order.weeks.every((w) => parts.some((p) => p.week.weekId === w.weekId && p.student.emails.some((e) => o.order.emails.includes(e)) && samePerson(p.student, { name: w.childName, emails: o.order.emails })));
+    const covered = !o.paid && o.order.weeks.every((w) => parts.some((p) => p.week.weekId === w.weekId && (p.full || !o.order.balance) && p.student.emails.some((e) => o.order.emails.includes(e)) && samePerson(p.student, { name: w.childName, emails: o.order.emails })));
     if (covered && (await move(o.row, "paid"))) void thankParent(o.order, payment.cents);
   }
 }
