@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { GoogleFormFields } from "@/components/GoogleFormFields";
 import { BrandButton } from "@/components/ui/brand-button";
 import { Field, FormError } from "@/components/ui/field";
@@ -9,10 +9,9 @@ import { queryClient } from "@/lib/queryClient";
 import { api, ApiError, logOut, useSession } from "@/lib/session";
 import { CartManager } from "@/lib/cart";
 import { PayChoice, type PayWith } from "@/components/PayChoice";
-import { useZelleOn, useZelleOrders } from "@/lib/zelle";
+import { useZelleOn } from "@/lib/zelle";
 import { glideTo } from "@/lib/glide";
 import { FREE_CHECKOUT_NOTE, isFreeWeek, WEEKS_ANNOUNCED, WEEKS_COMING_SOON } from "@/lib/season";
-import type { ZelleOrder } from "@shared/admin";
 import { studentNameField, type FormAnswers, type FormView } from "@shared/google-form";
 import { FORM_TITLES, formsLeft, isFormDone, isOptional, type DashboardCamper, type DashboardData, type DashboardEnrollment, type FormName } from "@shared/parent-forms";
 
@@ -106,47 +105,6 @@ function Week({ week }: { week: DashboardEnrollment }) {
       </div>
       {error && <div className="mt-4"><FormError>{error}</FormError></div>}
     </li>
-  );
-}
-
-/** A Zelle payment they still have to send. The X takes it off this page, with an Undo until they leave. */
-function ZelleNotice({ order }: { order: ZelleOrder }) {
-  const [hidden, setHidden] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const what = `${dollars(order.cents)} for ${order.childName}, ${order.weeks.map((w) => w.label).join(" and ")}`;
-  const hide = async (on: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
-      await api("POST", `/api/parent/zelle/${order.id}/hide`, { hide: on });
-      setHidden(on);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That didn't work. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="mt-6 rounded-lg bg-mist py-4 pl-5 pr-3">
-      <div className="flex items-start gap-x-3 sm:items-center">
-        {hidden ? (
-          <p role="status" className="flex-1 py-2 text-ink/75">Removed: {what}.</p>
-        ) : (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <p className="min-w-0 break-words text-lg"><strong className="text-brand">Waiting for your Zelle payment.</strong> {what}</p>
-            <Link href={`/pay-zelle?id=${order.id}`} className="btn !px-5 !py-3">How to pay</Link>
-          </div>
-        )}
-        <button
-          type="button" disabled={busy} onClick={() => void hide(!hidden)} aria-label={hidden ? `Undo removing ${what}` : `Remove ${what}`}
-          className="grid h-11 min-w-[2.75rem] shrink-0 place-items-center rounded-lg font-bold text-brand transition-colors hover:bg-white disabled:opacity-50"
-        >
-          {hidden ? <span className="px-2 underline">Undo</span> : <X size={22} aria-hidden />}
-        </button>
-      </div>
-      {error && <div className="mt-3"><FormError>{error}</FormError></div>}
-    </div>
   );
 }
 
@@ -437,7 +395,6 @@ export default function Dashboard() {
   }, [signedOut]);
   const campers = data?.campers ?? [];
   const names = data?.formNames ?? [];
-  const { data: zelleOrders } = useZelleOrders(undefined, Boolean(data));
   const camper = campers.find((c) => c.id === picked) ?? (wantsForms ? campers.find((c) => formsLeft(c, names).length) : undefined) ?? campers[0];
 
   return (
@@ -458,9 +415,6 @@ export default function Dashboard() {
           <strong>Payment received.</strong> Stripe will email your receipt.
         </p>
       )}
-      {zelleOrders?.map((o) => (
-        <ZelleNotice key={o.id} order={o} />
-      ))}
       {data?.stale && (
         <p role="status" className="mt-6 rounded-lg bg-mist px-5 py-4 text-lg">
           We couldn't check for new payments just now, so these amounts may be out of date.

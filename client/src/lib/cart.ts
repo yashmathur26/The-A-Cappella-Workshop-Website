@@ -1,6 +1,6 @@
 import { DEPOSIT_DOLLARS, priceCart, type PromoRule } from '@shared/promo';
 import { FREE_CHECKOUT, isFreeWeek } from '@/lib/season';
-import { findWeek, weekLabel, weeksFor } from '@shared/site-settings';
+import { findWeek, LOCATIONS, weekLabel, weeksFor } from '@shared/site-settings';
 import { isWeekClosed } from './camp-weeks';
 import { settingsReady } from './season';
 
@@ -48,6 +48,11 @@ export class CartManager {
       const paymentType = week.price === 0 ? 'full' as const : item.paymentType;
       return [{ ...item, paymentType, label: weekLabel(week), price: paymentType === 'deposit' ? DEPOSIT_DOLLARS : week.price }];
     });
+  }
+
+  /** Weeks from a saved form that can still be bought, as they'd be in the cart today. */
+  static stillOpen(items: Pick<CartItem, 'weekId' | 'paymentType'>[]): CartItem[] {
+    return this.bringUpToDate(items.map((i) => ({ ...i, label: '', price: 0, location: LOCATIONS.find((l) => l.id === findWeek(i.weekId)?.location)?.name })));
   }
 
   static setCart(items: CartItem[]): void {

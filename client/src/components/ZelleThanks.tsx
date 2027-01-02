@@ -8,6 +8,7 @@ import { BrandButton } from "@/components/ui/brand-button";
 import { FormError } from "@/components/ui/field";
 import { queryClient } from "@/lib/queryClient";
 import { WEEKS_ANNOUNCED } from "@/lib/season";
+import { finishZelleForm, startNextStudent } from "@/lib/saved-forms";
 import { ApiError, useSession } from "@/lib/session";
 import { useZelleOrders } from "@/lib/zelle";
 
@@ -41,7 +42,8 @@ export function ZelleThanks({ id }: { id: string }) {
   const arrived = Boolean(order?.arrived);
   // If they looked at their account while waiting, it's read again with this payment on it.
   useEffect(() => { if (arrived) queryClient.removeQueries({ queryKey: ["/api/parent/dashboard"] }); }, [arrived]);
-  const [count] = useState(readChildCount);
+  const [count, setCount] = useState(readChildCount);
+  useEffect(() => { if (arrived) { finishZelleForm(id); setCount(readChildCount()); } }, [arrived, id]);
 
   // Each answer says how long is left. Small differences are only the connection, so the count doesn't jump.
   const checkAt = useRef<number | null>(null);
@@ -98,7 +100,7 @@ export function ZelleThanks({ id }: { id: string }) {
         {!order.arrived && <p className="mt-6 text-ink/75">Haven't sent it yet? <Link href={`/pay-zelle?id=${id}`} className="font-bold text-brand underline">See how to pay</Link></p>}
         <nav aria-label="More options" className="mt-6 flex flex-wrap justify-center gap-x-8 border-t border-line pt-3 font-bold text-brand">
           <Link href={session?.user ? ACCOUNT : "/pay-balance"} className="py-2">{session?.user ? "Go to my account" : "See my balance"}</Link>
-          {WEEKS_ANNOUNCED && !another && session?.user && <Link href={NEXT_STUDENT} className="py-2">Register another student</Link>}
+          {WEEKS_ANNOUNCED && !another && session?.user && <Link href={NEXT_STUDENT} onClick={() => { if (!order.balance && !order.arrived) startNextStudent(); }} className="py-2">Register another student</Link>}
           <a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent(`Zelle payment ${order.code}`)}`} className="py-2">Email us</a>
         </nav>
       </div>

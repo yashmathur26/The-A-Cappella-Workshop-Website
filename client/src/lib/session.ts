@@ -30,7 +30,11 @@ export async function api<T = any>(method: "GET" | "POST" | "PUT", url: string, 
   return data as T;
 }
 
+/** Forms waiting to be paid for, see saved-forms.ts. */
+export const FORMS_KEY = "acappella-forms";
+
 export async function logOut(everywhere = false) {
   await api("POST", "/api/auth/logout", { everywhere });
+  localStorage.removeItem(FORMS_KEY); // the next person here may be somebody else
   window.location.assign("/");
 }

@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { BrandButton } from "@/components/ui/brand-button";
 import { FormError } from "@/components/ui/field";
 import { WEEKS_ANNOUNCED } from "@/lib/season";
+import { startNextStudent } from "@/lib/saved-forms";
 import { api, ApiError, useSession } from "@/lib/session";
 import { useZelleOrders } from "@/lib/zelle";
 
@@ -89,11 +90,11 @@ export default function PayZelle() {
         </ol>
 
         <button type="button" onClick={() => void sent()} className="btn mt-6 min-h-14 w-full !text-lg">I sent the payment</button>
-        <p className="mt-3 text-center text-ink/75">Press this after you send it. You can also find this page again in your account.</p>
+        <p className="mt-3 text-center text-ink/75">Press this after you send it. Not ready yet? {order.balance ? "You can pay any time from your account." : "We saved your cart and form on this device, so you can finish later."}</p>
         <p className="mt-5 text-ink/75">Sent it a while ago and nothing changed? Write to <a href={`mailto:${CAMP_EMAIL}?subject=${encodeURIComponent(`Zelle payment ${order.code}`)}`} className="link-drawn break-words font-bold text-brand">{CAMP_EMAIL}</a>.</p>
         <nav aria-label="More options" className="mt-5 flex flex-wrap gap-x-8 border-t border-line pt-3 font-bold text-brand">
           <Link href={account} className="py-2">{session?.user ? "Go to my account" : "Back to my balance"}</Link>
-          {WEEKS_ANNOUNCED && session?.user && <Link href="/camp-registration?child=new" className="py-2">Register another student</Link>}
+          {WEEKS_ANNOUNCED && session?.user && <Link href="/camp-registration?child=new" onClick={() => { if (!order.balance) startNextStudent(); }} className="py-2">Register another student</Link>}
         </nav>
       </div>
     </div>

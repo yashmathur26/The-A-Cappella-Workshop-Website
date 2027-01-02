@@ -6,6 +6,7 @@ import { nextButton } from '@/components/NextBar';
 import { GuestAccount } from '@/components/GuestAccount';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { CART_KEY, CartManager } from '@/lib/cart';
+import { forgetCardForm } from '@/lib/saved-forms';
 import { WEEKS_ANNOUNCED } from '@/lib/season';
 import { useSession } from '@/lib/session';
 
@@ -41,6 +42,7 @@ export default function Status() {
     if (success) {
       if (CartManager.getCartCount()) saveChildCount(count);
       CartManager.clearCart();
+      forgetCardForm();
       // The next child's form is a new one.
       localStorage.removeItem('registration-session-id');
       console.log('🛒 Cart cleared after successful payment');

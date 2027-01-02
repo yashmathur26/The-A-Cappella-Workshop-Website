@@ -18,6 +18,8 @@ import type { DashboardData } from '@shared/parent-forms';
 import { SEASON, WEEKS_ANNOUNCED, WEEKS_COMING_SOON, FREE_CHECKOUT_NOTE, isFreeWeek } from '@/lib/season';
 import { apiRequest } from '@/lib/queryClient';
 import { glideTo } from '@/lib/glide';
+import { LastForm } from '@/components/LastForm';
+import { forgetBookedForms, forgetForm, noteFormPaying, savedForms, saveForm, sameWeeks, type SavedForm } from '@/lib/saved-forms';
 import { goToLoginBeforePaying, takeResumeDetails } from '@/lib/checkout-resume';
 import { useSession } from '@/lib/session';
 import { useZelleOn } from '@/lib/zelle';
@@ -304,10 +306,44 @@ export default function Register() {
   const pickChild = (id: string) => {
     if (id === child) return;
     setChild(id);
+    setLastForm(null);
     // The form is filled in once for each child.
     setFormSubmitted(false);
     setChildName('');
   };
+
+  // Forms they sent before but haven't paid for. Only shown to the account they belong to.
+  const [saved, setSaved] = useState(savedForms);
+  const [lastForm, setLastForm] = useState<SavedForm | null>(null);
+  useEffect(() => {
+    if (!family) return;
+    forgetBookedForms(family.campers);
+    setSaved(savedForms());
+  }, [family]);
+  const account = session?.user?.email ?? '';
+  const readyForms = session && !familyLoading && !formSubmitted
+    ? saved.filter((f) => f.at !== lastForm?.at && f.location === currentLocation && (!f.owner || f.owner === account) && CartManager.stillOpen(f.items).length > 0) : [];
+  const carryOn = (form: SavedForm) => {
+    if (!CartManager.getCartCount()) {
+      CartManager.setCart(CartManager.stillOpen(form.items));
+      if (form.code) CartManager.setAppliedCode(form.code);
+      window.dispatchEvent(new Event('cartUpdated'));
+    }
+    setChild(campers.find((c) => sameName(c.name, form.contact.childName))?.id ?? 'new');
+    setShowForm(true);
+    if (sameWeeks(CartManager.getCart().map((i) => i.weekId), form.weeks)) {
+      // It's already been sent, so there's only paying left.
+      setParentEmail(form.contact.parentEmail);
+      setChildName(form.contact.childName);
+      setParentName(form.contact.parentName);
+      setFormSubmitted(true);
+    } else {
+      // The form says which weeks, so it has to be sent again.
+      setLastForm(form);
+    }
+    goTo('registration-form', 150);
+  };
+  const lastForms = (className: string) => <LastForm forms={readyForms} onUse={carryOn} onRemove={(f) => { forgetForm(f); setSaved(savedForms()); }} className={className} />;
 
   const chooser = { count: childCount, onCount: changeChildCount, campers, picked: child, onPick: pickChild, name: properName(childName) || pickedCamper?.name || '' };
 
@@ -623,12 +659,12 @@ export default function Register() {
       const data = await response.json();
       
       if (data.url && byZelle) {
-        // Signed up; the next page says what to send. The cart is done with.
-        saveChildCount({ ...childCount, done: childCount.done + 1 });
+        // The next page says what to send. The cart and form stay until the money comes in.
+        noteFormPaying(currentLocation, contact.childName, account, { zelle: new URL(data.url).searchParams.get('id') ?? '' });
         localStorage.removeItem('registration-session-id');
-        clearCart();
         window.location.href = data.url;
       } else if (data.url) {
+        noteFormPaying(currentLocation, contact.childName, account, 'card');
         // Play a brief success-checkmark transition, then redirect to Stripe.
         setCheckoutTransition(true);
         setTimeout(() => {
@@ -935,6 +971,7 @@ export default function Register() {
           <div className="lg:col-span-2 space-y-14 lg:space-y-20 w-full">
             {/* Step 1: Choose Weeks */}
             <section id="choose-weeks" className="w-full scroll-mt-28">
+              {!showForm && lastForms('mb-7')}
               <h1 className="font-bold leading-snug text-brand-second">Register for {SEASON}</h1>
               <h2 className="display mt-1 text-[1.625rem] text-brand sm:text-3xl lg:text-4xl">Step 1: Choose Your Week(s)</h2>
               <div className="mb-5 mt-2">{paymentOptions}</div>
@@ -1094,6 +1131,11 @@ export default function Register() {
                   <button type="button" onClick={() => goTo('choose-weeks')} className="link-drawn py-2 font-bold text-brand">Add another week</button>
                 </p>
 
+                {!useGoogleForm && lastForms('mb-6')}
+                {lastForm && !formSubmitted && !useGoogleForm && (
+                  <p role="status" className="mb-6 rounded-xl bg-mist px-5 py-4 text-lg"><strong className="text-brand">We filled this in from last time.</strong> Your weeks changed, so please check it and submit it again.</p>
+                )}
+
                 {formSubmitted && (
                   <Panel className={`px-6 pb-4 pt-6 sm:px-8 sm:pb-5 sm:pt-8 ${useGoogleForm ? 'mb-6' : ''}`}>
                     <p role="status" className="flex items-center gap-3 text-xl font-black text-brand">
@@ -1129,14 +1171,17 @@ export default function Register() {
                   {!useGoogleForm && !formSubmitted && (
                     <div className="px-6 sm:px-0">
                       <RegistrationForm
-                        key={`${currentLocation}|${pickedCamper?.id ?? 'new'}`}
+                        key={`${currentLocation}|${pickedCamper?.id ?? 'new'}|${lastForm?.at ?? ''}`}
+                        last={lastForm?.answers}
                         child={pickedCamper?.name}
                         location={currentLocation}
                         cart={cart}
                         parent={{ email: session?.user?.email ?? "", name: session?.user?.name ?? "" }}
                         onUseGoogle={showGoogleForm}
                         onBar={setSubmitBar}
-                        onDone={(contact) => {
+                        onDone={(contact, answers) => {
+                          saveForm({ owner: account, location: currentLocation, contact, answers });
+                          setSaved(savedForms());
                           setParentEmail(contact.parentEmail);
                           setChildName(contact.childName);
                           setParentName(contact.parentName);
