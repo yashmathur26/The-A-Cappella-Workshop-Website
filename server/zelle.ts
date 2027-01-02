@@ -188,10 +188,11 @@ const forParent = (order: Order, paid: boolean, to: ZelleTo): ZelleOrder => ({
 export async function zelleOrders(email: string, id?: string): Promise<ZelleOrder[]> {
   const to = await zelleTo();
   if (!to) return [];
-  const found = (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid && !o.hidden))
+  const arrived = await arrivedOrders();
+  const found = (await ordersNow()).filter((o) => o.order.emails[0] === email && (id ? o.order.id === id : !o.paid && !o.hidden && !arrived.has(o.order.id)))
     .sort((a, b) => b.order.at.localeCompare(a.order.at)).map((o) => forParent(o.order, o.paid, to));
   if (id && found[0] && !found[0].paid) {
-    found[0].arrived = await hasArrived(id);
+    found[0].arrived = arrived.has(id);
     watch(id, found[0].arrived);
     if (!found[0].arrived) found[0].nextCheckMs = nextCheckMs();
   }
@@ -206,13 +207,29 @@ function nextCheckMs(): number | undefined {
   return left > -30_000 ? Math.max(0, left) : undefined;
 }
 
-/** The bank's email is here. Writing it on the sheet takes a little longer, and the parent needn't wait for that. */
-async function hasArrived(id: string): Promise<boolean> {
+/**
+ * The bank's email is here. Writing it on the sheet takes a little longer, and the
+ * parent needn't wait for that. Only with the exact note from the page: a looser fit
+ * waits until it's recorded, since more is checked then.
+ */
+async function arrivedOrders(): Promise<Set<string>> {
   const [rows, orders] = await Promise.all([allRows("zelle"), ordersNow()]);
   const all = orders.map((o) => o.order), waiting = orders.filter((o) => !o.paid).map((o) => o.order);
   // Just recorded counts too: the order is marked paid a moment after the payment is.
-  return rows.filter((r) => r.message === "new" || r.message === "saving" || (r.message === "confirmed" && Date.now() - Date.parse(r.last_seen) < 60_000)).map((r) => JSON.parse(r.detail) as Stored)
-    .some((p) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS && ordersFor(p, all, waiting)[0]?.id === id);
+  return new Set(rows.filter((r) => r.message === "new" || r.message === "saving" || (r.message === "confirmed" && Date.now() - Date.parse(r.last_seen) < 60_000)).map((r) => JSON.parse(r.detail) as Stored)
+    .filter((p) => p.trusted && Date.now() - Date.parse(p.sentAt) < RECENT_MS).flatMap((p) => ordersFor(p, all, waiting).slice(0, 1).filter((o) => hasCode(p, o)).map((o) => o.id)));
+}
+/**
+ * Weeks this parent just paid for that may not be on the sheet yet, so their
+ * forms can open right away. Ones recorded in the last 10 minutes are included,
+ * in case the sheet was read just before.
+ */
+export async function justPaidWeeks(email: string): Promise<{ childName: string; weekId: string; cents: number; full: boolean; at: string }[]> {
+  const mine = (await ordersNow()).filter((o) => o.order.emails[0] === email && !o.order.balance);
+  if (!mine.length) return [];
+  const arrived = await arrivedOrders();
+  return mine.filter((o) => (o.paid ? Date.now() - Date.parse(o.row.last_seen) < 10 * 60_000 : arrived.has(o.order.id)))
+    .flatMap((o) => o.order.weeks.map((w) => ({ childName: w.childName, weekId: w.weekId, cents: w.worth ?? w.cents, full: w.full, at: o.order.at })));
 }
 
 // Pages open right now, so the script in Gmail knows when to look more often.
@@ -677,7 +694,7 @@ export function registerZelleRoutes(app: Express, stripe: Stripe | null, whoIs: 
       if (!emails.data.length) scriptRanAt = Date.now(); // each run starts by asking, with no emails
       if (read.some((p) => !p)) void recordProblem({ kind: "server", message: "A Zelle email from the bank couldn't be read. Check the workshop's inbox for a payment that isn't on the admin page.", page: "Zelle payments" });
       // Found theirs, so the script can rest.
-      if (read.length) for (const id of Array.from(watching.keys())) if (await hasArrived(id)) watching.delete(id);
+      if (read.length) (await arrivedOrders()).forEach((id) => watching.delete(id));
       res.json({ ok: true, ...scriptShould() });
       void settleZelle(stripe);
     } catch (err) {

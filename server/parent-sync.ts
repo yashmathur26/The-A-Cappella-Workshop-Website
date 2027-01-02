@@ -1,7 +1,9 @@
 import type Stripe from "stripe";
 import { findWeek } from "@shared/site-settings";
-import { computeOutstandingForEmail, type BalanceResult } from "./balance";
+import { getCampLocationName, getCampWeekLabel } from "@shared/camp-week-labels";
+import { computeOutstandingForEmail, getWeekFullPriceCents, normalizeChildName, type BalanceResult } from "./balance";
 import { dbAsServer, hasSupabaseKeys } from "./supabase";
+import { justPaidWeeks } from "./zelle";
 
 /** The summer a week belongs to, from its scheduled dates (or the year in its label). */
 export function seasonOf(weekId: string, weekLabel: string): number {
@@ -12,6 +14,18 @@ export function seasonOf(weekId: string, weekLabel: string): number {
 // "<normalised child name>::<weekId>", built in balance.ts
 const nameKeyOf = (itemId: string) => itemId.slice(0, itemId.lastIndexOf("::"));
 
+/** Adds weeks whose Zelle payment has come in but isn't on the sheet yet. Once it is, the sheet's figures are used. */
+export function addJustPaid(result: BalanceResult, weeks: Awaited<ReturnType<typeof justPaidWeeks>>): void {
+  for (const w of weeks) {
+    const id = `${normalizeChildName(w.childName)}::${w.weekId}`;
+    if (result.history.some((h) => h.id === id)) continue;
+    const week = { id, studentName: w.childName, weekId: w.weekId, weekLabel: getCampWeekLabel(w.weekId), locationName: getCampLocationName(w.weekId), fullPriceCents: getWeekFullPriceCents(w.weekId) };
+    const due = w.full ? 0 : Math.max(0, week.fullPriceCents - w.cents);
+    result.history.push({ ...week, amountPaidCents: w.cents, signedUpAt: w.at, status: due ? "deposit_paid" : "paid_in_full" });
+    if (due) result.items.push({ ...week, depositPaidCents: w.cents, balanceDueCents: due });
+  }
+}
+
 /**
  * Copy what Stripe and the tracker sheet say about a parent into campers and
  * enrollments. Those two stay the source of truth, so this can run any number
@@ -19,6 +33,8 @@ const nameKeyOf = (itemId: string) => itemId.slice(0, itemId.lastIndexOf("::"));
  */
 export async function syncParent(stripe: Stripe, parent: { id: string; email: string }): Promise<BalanceResult> {
   const result = await computeOutstandingForEmail(stripe, parent.email);
+  // Only speeds things up, so a problem here doesn't stop the rest.
+  addJustPaid(result, await justPaidWeeks(parent.email.trim().toLowerCase()).catch((err) => { console.error("[zelle] new payments not looked up:", err instanceof Error ? err.message : err); return []; }));
   const db = dbAsServer();
   const due = new Map(result.items.map((i) => [i.id, i.balanceDueCents]));
 

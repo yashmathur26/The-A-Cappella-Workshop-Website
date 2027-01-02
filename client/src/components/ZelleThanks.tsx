@@ -6,6 +6,7 @@ import { nextButton } from "@/components/NextBar";
 import { AnimatedCheck } from "@/components/ui/animated-check";
 import { BrandButton } from "@/components/ui/brand-button";
 import { FormError } from "@/components/ui/field";
+import { queryClient } from "@/lib/queryClient";
 import { WEEKS_ANNOUNCED } from "@/lib/season";
 import { ApiError, useSession } from "@/lib/session";
 import { useZelleOrders } from "@/lib/zelle";
@@ -14,9 +15,6 @@ const ACCOUNT = "/dashboard?view=parent";
 const NEXT_STUDENT = "/camp-registration?child=new";
 const CAMP_EMAIL = "theacappellaworkshop@gmail.com";
 const dollars = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
-
-/** Recording a payment takes about 25 seconds. */
-const RECORDING_MS = 30_000;
 
 /** Whole seconds until then, or null without a time to count to. */
 function useSecondsLeft(until: number | null) {
@@ -40,24 +38,16 @@ export function ZelleThanks({ id }: { id: string }) {
   useEffect(() => {
     if (signedOut) window.location.replace(`/login?next=${encodeURIComponent(`/success?zelle=${id}`)}`);
   }, [signedOut, id]);
+  const arrived = Boolean(order?.arrived);
+  // If they looked at their account while waiting, it's read again with this payment on it.
+  useEffect(() => { if (arrived) queryClient.removeQueries({ queryKey: ["/api/parent/dashboard"] }); }, [arrived]);
   const [count] = useState(readChildCount);
-  const adding = Boolean(order?.arrived && !order.paid);
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    setSlow(false);
-    if (!adding) return;
-    const timer = setTimeout(() => setSlow(true), 90_000);
-    return () => clearTimeout(timer);
-  }, [adding]);
 
   // Each answer says how long is left. Small differences are only the connection, so the count doesn't jump.
   const checkAt = useRef<number | null>(null);
   const next = order && !order.arrived && order.nextCheckMs !== undefined ? dataUpdatedAt + order.nextCheckMs : null;
   if (next === null || checkAt.current === null || Math.abs(next - checkAt.current) > 2_500) checkAt.current = next;
   const checkIn = useSecondsLeft(checkAt.current);
-  const [readyAt, setReadyAt] = useState<number | null>(null);
-  useEffect(() => setReadyAt(adding ? Date.now() + RECORDING_MS : null), [adding]);
-  const readyIn = useSecondsLeft(readyAt);
 
   if (isLoading || signedOut) return <p role="status" className="wrap min-h-[70vh] py-16 text-lg">Loading…</p>;
   if (!order) {
@@ -71,9 +61,8 @@ export function ZelleThanks({ id }: { id: string }) {
 
   const another = WEEKS_ANNOUNCED && !order.balance && count.done > 0 && count.done < count.total;
   const weeks = order.weeks.map((w) => `${w.label}${w.full ? "" : " (deposit)"}`).join(" and ");
-  // The forms open once the payment is recorded, up to half a minute after it arrives.
-  const forms = order.paid && Boolean(session?.user);
-  const formsSoon = adding && !slow && Boolean(session?.user);
+  // Open as soon as the bank says it arrived. The expenses sheet catches up on its own.
+  const forms = order.arrived && Boolean(session?.user);
   return (
     <div className="wrap min-h-[70vh] pb-10 pt-5 text-center lg:pt-7">
       <div className="mx-auto max-w-3xl">
@@ -85,7 +74,7 @@ export function ZelleThanks({ id }: { id: string }) {
           {order.arrived ? (
             <>
               <p className="text-xl font-black text-brand">We got your {dollars(order.cents)} payment!</p>
-              <p className="mt-1">{order.paid ? <>You're all set. We also sent an email to <strong className="break-words">{order.email}</strong>. If you don't see it, check your spam folder.</> : slow ? "Adding it to your account is taking longer than usual. You don't have to wait here. We'll email you when it's done." : "We're adding it to your account now."}</p>
+              <p className="mt-1">You're all set. We're also emailing <strong className="break-words">{order.email}</strong> to confirm. If you don't see it, check your spam folder.</p>
             </>
           ) : (
             <>
@@ -96,13 +85,12 @@ export function ZelleThanks({ id }: { id: string }) {
           )}
         </div>
 
-        {(another || forms || formsSoon) && (
+        {(another || forms) && (
           <section aria-labelledby="next-step" className="mt-6 rounded-xl bg-brand p-5 text-white sm:p-8">
             <h2 id="next-step" className="text-2xl font-black">{another ? `Next: sign up student ${count.done + 1} of ${count.total}` : "Next: fill out the camp forms"}</h2>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
               {another && <Link href={NEXT_STUDENT} className={nextButton}>Sign up student {count.done + 1} <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden /></Link>}
               {forms && <Link href={`${ACCOUNT}&forms=1`} className={another ? "btn btn-line-white min-h-14 flex-1 !px-4 !py-3 !text-lg" : `${nextButton} sm:max-w-md`}>Fill out forms {!another && <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={3} aria-hidden />}</Link>}
-              {formsSoon && <p role="status" className="flex min-h-14 flex-1 items-center justify-center gap-2.5 text-lg font-bold"><Loader2 size={22} className="shrink-0 animate-spin motion-reduce:hidden" aria-hidden /> <span>Getting your forms ready…{Boolean(readyIn) && <span aria-hidden className="block font-normal tabular-nums">About {seconds(readyIn!)}</span>}</span></p>}
             </div>
           </section>
         )}

@@ -44,8 +44,8 @@ function check() {
     if (emails.length) console.log('Done. Zelle emails passed on: ' + emails.length);
     full = false;
     // Someone is paying right now: keep looking until the next minute's check takes over.
-    if (!site.hurry || quick.ms > 35 * 60 * 1000 || Date.now() - began > 48 * 1000) break;
-    Utilities.sleep(4000);
+    if (!site.hurry || quick.ms > 35 * 60 * 1000 || Date.now() - began > 54 * 1000) break;
+    Utilities.sleep(1000);
   }
   quick.ms += Date.now() - began;
   saved.setProperty('quick', JSON.stringify(quick));

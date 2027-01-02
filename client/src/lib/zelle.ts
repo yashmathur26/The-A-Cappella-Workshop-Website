@@ -27,8 +27,9 @@ export function useZelleOrders(id?: string, enabled = true) {
     // The page changes by itself when the payment comes in.
     refetchInterval: (query) => {
       const order = id ? query.state.data?.[0] : undefined;
-      if (!order || order.paid || (document.hidden && Date.now() - openedAt > BACKGROUND_MS)) return false;
-      return order.arrived ? 2_000 : 4_000;
+      if (!order || order.arrived || (document.hidden && Date.now() - openedAt > BACKGROUND_MS)) return false;
+      // Quickest while they're most likely to have just paid.
+      return Date.now() - openedAt < 8 * 60_000 ? 1_000 : 4_000;
     },
     refetchIntervalInBackground: true,
     // Back from the bank's app.
